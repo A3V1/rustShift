@@ -183,7 +183,8 @@ function renderBenchmark(rows) {
     const tr = element("tr");
     const values = [
       row.service === "source" ? "Source" : "Target",
-      row.repeat, rate.format(row.requests_per_second), duration(row.latency_us?.p50),
+      row.repeat, rate.format(row.requests_per_second), duration(row.latency_us?.mean),
+      duration(row.latency_us?.p50),
       duration(row.latency_us?.p95), duration(row.latency_us?.p99),
       duration(row.first_event_us?.p50), count(row.unexpected_responses),
     ];

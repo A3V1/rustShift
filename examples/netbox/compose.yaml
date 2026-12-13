@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    tmpfs: ["/var/lib/postgresql/data"]
+    environment:
+      POSTGRES_PASSWORD: ${NB_DB_PASSWORD:?}
+      POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 40
+  cache:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--requirepass", "${NB_REDIS_PASSWORD:?}"]
+  source:
+    image: netboxcommunity/netbox:v4.4.10@sha256:14c2de3f179d8ed5b5722a76b6d7389c8c95bb8be46c600f3d7fe1f7698b4574
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    ports: ["127.0.0.1:18080:8080"]
+    environment:
+      NB_SECRET: ${NB_SECRET:?}
+      NB_DB_PASSWORD: ${NB_DB_PASSWORD:?}
+      NB_REDIS_PASSWORD: ${NB_REDIS_PASSWORD:?}
+      NB_READER_PASSWORD: ${NB_READER_PASSWORD:?}
+      NB_CONTAINER: "1"
+      PYTHONPATH: /demo
+      NETBOX_CONFIGURATION: demo_config
+    volumes:
+      - ./demo_config.py:/demo/demo_config.py:ro
+      - ./seed.py:/demo/seed.py:ro
+    working_dir: /opt/netbox/netbox
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        /opt/netbox/venv/bin/python manage.py migrate --noinput
+        /opt/netbox/venv/bin/python manage.py shell -c "exec(open('/demo/seed.py').read())"
+        exec /opt/netbox/venv/bin/python manage.py runserver 0.0.0.0:8080 --noreload
+    healthcheck:
+      test: ["CMD", "/opt/netbox/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/dcim/sites/')"]
+      interval: 5s
+      timeout: 10s
+      retries: 90

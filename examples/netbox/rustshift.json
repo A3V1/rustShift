@@ -1,0 +1,9 @@
+{
+  "source": "http://127.0.0.1:18080",
+  "target": "http://127.0.0.1:13000",
+  "corpus": "corpus.jsonl",
+  "baseline": "target/sites-baseline.jsonl",
+  "database": "target/sites.sqlite",
+  "concurrency": 1,
+  "timeout_ms": 30000
+}

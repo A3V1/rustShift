@@ -1,0 +1,13 @@
+{
+  "listeners": {"0.0.0.0:8080": {"pass": "applications/netbox"}},
+  "applications": {
+    "netbox": {
+      "type": "python 3",
+      "path": ["/opt/netbox/netbox/", "/demo"],
+      "module": "netbox.wsgi",
+      "home": "/opt/netbox/venv",
+      "processes": 1,
+      "threads": 8
+    }
+  }
+}

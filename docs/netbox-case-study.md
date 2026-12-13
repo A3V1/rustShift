@@ -1,66 +1,72 @@
-# NetBox migration walkthrough
+# Migrating NetBox sites to Rust
 
-**Decision recorded 13 December 2026. Status: planned.** We selected NetBox and scoped the first experiment. All steps below are pending. Record actual commands, versions, dates and results in the [project journal](project-journal.md) as work proceeds.
+On 13 December 2026 the Rust port matched all 18 requests against NetBox 4.4.10. The first attempt matched 7. See the [development journal](project-journal.md) for the changes between runs.
 
-## What counts as success?
+The [Axum service](../examples/netbox/src/main.rs) implements `GET /api/dcim/sites/` and `GET /api/dcim/sites/{id}/` against the same synthetic PostgreSQL data as NetBox. The list and detail routes return all 29 site fields by default. A client can also select fields. The rest of NetBox remains outside this port.
 
-For a fixed dataset and a defined set of GET requests, can a Rust client-facing endpoint return the same status, selected headers and JSON as NetBox? Start with `GET /api/dcim/sites/`. A successful check covers only the cases we ran.
+## Run with Docker Desktop on Windows
 
-| Proposed component | Role |
-| --- | --- |
-| Unmodified NetBox, Django REST Framework, localhost port 8000 | Reference behavior |
-| PostgreSQL with synthetic inventory | Stable data for both services |
-| Rust, Axum and SQLx, localhost port 3000 | Read-only implementation of the selected route |
-| RustShift, browser port 8484 | Capture, comparison, failure inspection and measurement |
+Use PowerShell from the repository root with Linux containers running, Docker Compose v2 or later, Cargo and Python 3.13. The Docker runner uses the Python standard library. It does not require the native NetBox environment.
 
-## 1. Establish the reference
-
-- [ ] Choose a tagged [NetBox Docker deployment](https://github.com/netbox-community/netbox-docker) and compatible [NetBox release](https://github.com/netbox-community/netbox). Record both versions, image digests, port mappings and startup commands. Keep upstream code unchanged.
-- [ ] Use a separate local test database. Create two regions, several sites with distinct names and statuses, and one site without a region. Include enough sites for two pages. Save the seed procedure and IDs. Freeze writes during comparisons.
-- [ ] Check the [REST API guide](https://docs.netbox.dev/en/stable/integrations/rest-api/) against the installed version. Use a local test identity with read access. Verify the first response is HTTP 200 and contains the seeded sites. Keep credentials out of committed files and review saved requests for sensitive headers before sharing.
-
-**First checkpoint.** Save a sanitized example response and note the first page's IDs, total count and next link. Two matching authorization errors would give misleading parity.
-
-## 2. Define and capture the workload
-
-Create a separate `examples/netbox/` workspace for the config, corpus, seed scripts and Rust service. Follow [Configure a migration](project-guide.md#configure-a-migration). Give this experiment its own baseline and SQLite paths. Set NetBox as source and Axum as target.
-
-Start the corpus with these proposed lines. Confirm the filters and ordering against the pinned release.
-
-```jsonl
-{"id":"sites-list","method":"GET","path":"/api/dcim/sites/"}
-{"id":"sites-first","method":"GET","path":"/api/dcim/sites/?limit=2&ordering=name"}
-{"id":"sites-next","method":"GET","path":"/api/dcim/sites/?limit=2&offset=2&ordering=name"}
-{"id":"sites-active","method":"GET","path":"/api/dcim/sites/?status=active"}
-{"id":"sites-search","method":"GET","path":"/api/dcim/sites/?q=London"}
+```powershell
+cargo build --locked --bin rustshift
+cargo build --locked --manifest-path examples/netbox/Cargo.toml
+py -3.13 .\examples\netbox\run.py --docker --regression
 ```
 
-Seed a London site for the search. Check that the active filter excludes at least one row. Capture the baseline once, then review the returned records. Record the corpus hash, snapshot ID and comparison settings before implementing the port.
+The first run downloads three images. Each session applies the upstream Django migrations to a new database, which can take several minutes. The [Compose file](../examples/netbox/compose.yaml) pins NetBox, PostgreSQL and Redis by digest. The [runner](../examples/netbox/run.py) generates temporary credentials, starts a uniquely named Compose project and launches the Rust service on the host. It removes that project's containers and volumes on normal exit.
 
-## 3. Build and compare the Rust endpoint
+| Service | Address | Role |
+| --- | --- | --- |
+| NetBox | http://127.0.0.1:18080 | Reference API |
+| Axum | http://127.0.0.1:13000 | Replacement sites API |
+| PostgreSQL | 127.0.0.1 port 15432 | Shared synthetic inventory, read-only access for Rust |
+| Redis | Internal Compose network | NetBox cache and queues |
+| RustShift | http://127.0.0.1:8484 | Optional browser workspace |
 
-- [ ] Trace NetBox's [DCIM implementation](https://github.com/netbox-community/netbox/tree/main/netbox/dcim) at the chosen release. Follow the view, filter, serializer and model to identify ordering, pagination defaults, related objects and nullable fields.
-- [ ] Implement the list handler with Axum and SQLx. Use a read-only database role and the same frozen records. Limit this prototype to the test identity and document any permission behavior outside the scope.
-- [ ] Check absolute URLs in pagination and nested objects. Configure the expected public base URL where appropriate. Preserve checks on paths and query parameters. Document any exclusions and why they are safe for the experiment.
+NetBox allows anonymous site reads in this [local configuration](../examples/netbox/demo_config.py). Use only synthetic data on a trusted machine. The Rust service uses a separate database role with SELECT on the tables needed by the [sites query](../examples/netbox/src/sites.sql). Neither service implements a production access policy in this demo.
 
-Once the planned config and corpus exist, run these commands from the repository root. Capture during step 2. Reuse that baseline during step 3.
+## Present the migration
+
+For the browser demo run the following command after the build steps. It performs one verification and keeps the services running.
+
+```powershell
+py -3.13 .\examples\netbox\run.py --docker --ui
+```
+
+1. Open [London West in NetBox](http://127.0.0.1:18080/api/dcim/sites/1/?format=json) and [the Rust response](http://127.0.0.1:13000/api/dcim/sites/1/). Compare the nested region, group, tenant, ASN, tag, coordinates and prefix count. Both sides emit links with the reference origin so RustShift can compare complete URLs.
+2. Open [RustShift](http://127.0.0.1:8484). Review the latest verification. Click **Verify target** to repeat the comparison against the same baseline.
+3. Stop the session with Ctrl+C before launching another. Use `--docker --regression` to run the automated exercise. It expects 18 passes, then 17, then 18. The broken service ignores the offset when selecting rows. It returns Amsterdam and Delhi on page two instead of London East and London West. The runner inspects the failure, restarts the corrected service and verifies the same baseline.
+4. Read the saved report after shutdown. Replace 4 with a failed run ID from your own database. The first recorded failure for `site-west` was run 4 on the development machine. For the deliberate pagination failure use `sites-next` and its run ID.
 
 ```powershell
 $cli = '.\target\debug\rustshift.exe'
 $config = '.\examples\netbox\rustshift.json'
-& $cli --config $config baseline
-# Start the Rust service before verification.
-& $cli --config $config verify
 & $cli --config $config report --format terminal
-& $cli --config $config mismatches
+& $cli --config $config inspect --run-id 4 --case site-west
 ```
 
-## 4. Demonstrate a regression
+RustShift stores results in `examples/netbox/target/sites.sqlite`. Each new session replaces `sites-baseline.jsonl` in that directory because the timestamps are fresh. The verifier compares HTTP status, content type and structural JSON. It ignores no JSON paths.
 
-After the first clean run, temporarily make the Rust handler ignore the offset. Verify again against the unchanged baseline. Inspect `sites-next` and compare page IDs. Restore the correct handler, restart it, reproduce the saved case and rerun the full corpus. Record all three run IDs and actual counts. See [failure inspection](project-guide.md#inspect-and-reproduce-a-regression).
+## What the 18 requests cover
 
-## 5. Expand coverage and measure
+The [seed script](../examples/netbox/seed.py) creates two regions and six sites. London West has the richest set of relationships. Unassigned has no region. The [corpus](../examples/netbox/corpus.jsonl) exercises the following behavior.
 
-Add site detail with a known ID and a confirmed missing ID. Then consider regions, manufacturers, device list and detail, and racks. Track each route separately. Keep permission checks and unsupported filters visible in the scope.
+| Requests | Expected behavior |
+| --- | --- |
+| 6 original list checks | Project four fields, follow two pages, filter four active sites, find two London sites and handle an empty result |
+| 4 complete list checks | Return all sites, filter planned sites, find the LON-01 facility and order by descending name with a page limit |
+| 6 complete detail checks | Retrieve each seeded record by ID with all 29 fields, including null values, related objects and counts |
+| 1 projected detail | Return ID, name, region and tenant |
+| 1 missing detail | Match HTTP 404 and the JSON error message |
 
-Build the Rust target in release mode for timing. Follow the [benchmark guide](project-guide.md#benchmark-both-services) and use `benchmark --require-parity`. Record hardware, worker counts, concurrency, cache state, repetitions, latency and throughput. Compare equivalent work and disclose omitted middleware or permission checks. Publish observed results with the exact workload and limitations.
+Passing these cases establishes parity for this workload. Other filters, invalid query validation, authorization, translated labels, custom field definitions, arbitrary sorting and production performance have not been verified. The interactive demo uses a Django development server. For timing, use the [separate Docker benchmark](netbox-benchmark.md) with NGINX Unit and release-built Rust.
+
+## Native Windows fallback
+
+The original Windows setup remains available without Docker. It uses an older Redis 3.0.503 binary, embedded PostgreSQL 16.4, the NetBox 4.4.10 archive and a prebuilt psycopg driver. It also needs uv, curl.exe and tar.exe. The expanded corpus was tested with Docker. The native fallback previously ran the six-case projection.
+
+```powershell
+powershell.exe -NoProfile -File .\examples\netbox\setup.ps1
+.\target\nb-env\Scripts\python.exe .\examples\netbox\run.py --regression
+```

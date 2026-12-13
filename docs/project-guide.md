@@ -276,7 +276,7 @@ Remove-Item Env:RUSTSHIFT_DEMO_BUG
 rustshift benchmark --repeats 3 --require-parity
 ```
 
-Benchmarks replay the same corpus against both services sequentially and alternate the service order between repeats. The JSON report includes requests per second, p50/p95/p99 full-response latency, time to first response-body byte, time to the first complete SSE event when applicable, and error counts. Request timings start just before sending the request. Throughput uses elapsed wall time for the whole batch.
+Benchmarks replay the same corpus against both services sequentially and alternate the service order between repeats. The JSON report includes requests per second, full-response latency, time to first response-body byte, time to the first complete SSE event when applicable, and error counts. Each timing summary includes the arithmetic mean and p50, p95 and p99 in microseconds. Request timings start just before sending the request. Throughput uses elapsed wall time for the whole batch.
 
 1. **Get a passing verification first.** The two variants should do equivalent work before you compare timings.
 2. **Run a small benchmark in the UI.** Leave both APIs running, set **Repeats** to 1, and click **Run benchmark**. Expect one row per API. In the CLI example above, three repeats produce six rows.

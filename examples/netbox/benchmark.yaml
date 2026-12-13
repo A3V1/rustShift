@@ -1,0 +1,25 @@
+# Overlay for compose.yaml. Both APIs share the same Docker network and limits.
+services:
+  source:
+    cpus: 1
+    mem_limit: 1g
+    healthcheck:
+      disable: true
+    environment:
+      UNIT_CONFIG: /demo/unit.json
+    volumes:
+      - ./unit.json:/demo/unit.json:ro
+    command:
+      - |
+        /opt/netbox/venv/bin/python manage.py migrate --noinput
+        /opt/netbox/venv/bin/python manage.py shell -c "exec(open('/demo/seed.py').read())"
+        exec /opt/netbox/launch-netbox.sh
+  target:
+    image: rustshift-sites-bench:local
+    build: .
+    cpus: 1
+    mem_limit: 1g
+    environment:
+      DATABASE_URL: postgres://sites_reader:${NB_READER_PASSWORD:?}@db:5432/postgres
+      TOKIO_WORKER_THREADS: "1"
+    ports: ["127.0.0.1:13000:13000"]

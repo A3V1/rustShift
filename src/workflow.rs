@@ -96,6 +96,7 @@ pub struct Benchmark {
 
 #[derive(Serialize)]
 struct Percentiles {
+    mean: f64,
     p50: u64,
     p95: u64,
     p99: u64,
@@ -109,10 +110,19 @@ fn percentiles(values: impl Iterator<Item = u64>) -> Option<Percentiles> {
     values.sort_unstable();
     let at = |percent: usize| values[(percent * values.len()).div_ceil(100) - 1];
     Some(Percentiles {
+        mean: values.iter().map(|&v| u128::from(v)).sum::<u128>() as f64 / values.len() as f64,
         p50: at(50),
         p95: at(95),
         p99: at(99),
     })
+}
+
+#[test]
+fn timing_summary_handles_empty_and_skewed_samples() {
+    assert!(percentiles(std::iter::empty()).is_none());
+    let summary = percentiles([9, 2, 1, 2].into_iter()).unwrap();
+    assert_eq!(summary.mean, 3.5);
+    assert_eq!((summary.p50, summary.p95, summary.p99), (2, 9, 9));
 }
 
 pub async fn benchmark(

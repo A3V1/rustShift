@@ -92,6 +92,7 @@ def exercise(base, target, other):
     assert saved["differences"][0]["location"] == "/value"
     bad_rows = action("benchmark", repeats=1)
     assert sum(row["unexpected_responses"] for row in bad_rows) == 1
+    assert all(row["latency_us"]["mean"] >= 0 for row in bad_rows)
 
     target.value = "source"
     fixed = action("reproduce", run_id=failed["run_id"], case="fixture")
