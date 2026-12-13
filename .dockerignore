@@ -1,0 +1,10 @@
+.git
+target
+.venv
+**/__pycache__
+*.sqlite*
+baseline.jsonl
+corpus.jsonl
+rustshift.json
+rustshift.yaml
+rustshift.yml

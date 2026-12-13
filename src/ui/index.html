@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>RustShift · Migration workspace</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#workspace">Skip to workspace</a>
+  <aside class="sidebar">
+    <a class="brand" href="#workspace"><span class="logo" aria-hidden="true">R<span>↗</span></span>RustShift</a>
+    <nav aria-label="Workspace">
+      <a href="#workspace" aria-current="location"><span aria-hidden="true">▦</span> Overview</a>
+      <a href="#regressions"><span aria-hidden="true">◇</span> Regressions</a>
+      <a href="#benchmarks"><span aria-hidden="true">⌁</span> Benchmarks</a>
+    </nav>
+    <div class="sidebar-footer"><span class="live-dot" aria-hidden="true"></span> Local workspace</div>
+  </aside>
+  <main id="workspace">
+    <header class="topbar">
+      <span>Workspace</span>
+      <div class="actions">
+        <button type="button" class="button" id="open-compare">Compare one request</button>
+        <button type="button" class="button quiet" id="refresh">Refresh workspace</button>
+      </div>
+    </header>
+    <div class="content">
+      <header class="page-heading">
+        <div>
+          <h1>Migration overview</h1>
+          <p>Verify behavior and measure performance across your source and target APIs.</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="button" id="capture" disabled>Capture baseline</button>
+          <button type="button" class="button primary" id="verify" disabled>Verify target <span aria-hidden="true">→</span></button>
+        </div>
+      </header>
+      <p class="feedback" id="feedback" role="status" aria-live="polite" hidden></p>
+      <section class="panel" aria-labelledby="environment-heading">
+        <header class="panel-heading">
+          <h2 id="environment-heading">API endpoints</h2>
+          <span class="status" id="baseline-status">Checking baseline</span>
+        </header>
+        <div class="endpoint-grid">
+          <div class="endpoint">
+            <span class="endpoint-icon source-icon" aria-hidden="true">↙</span>
+            <div><h3>Source API</h3><p id="source">Loading…</p></div>
+          </div>
+          <span class="connector" aria-hidden="true">→</span>
+          <div class="endpoint">
+            <span class="endpoint-icon target-icon" aria-hidden="true">↗</span>
+            <div><h3>Target API</h3><p id="target">Loading…</p></div>
+          </div>
+        </div>
+        <footer class="corpus">
+          <div><strong>Request corpus</strong> <span id="corpus-name">Loading…</span></div>
+          <input type="file" id="corpus-file" accept=".jsonl,.ndjson,.txt" hidden>
+          <button type="button" id="upload" class="button quiet" disabled>Import JSONL</button>
+        </footer>
+      </section>
+      <section aria-labelledby="results-heading">
+        <div class="section-heading">
+          <h2 id="results-heading">Latest verification</h2>
+          <span id="run-id" class="metadata">No run yet</span>
+        </div>
+        <dl class="metrics">
+          <div class="panel metric"><dt>Requests tested</dt><dd id="total">—</dd></div>
+          <div class="panel metric"><dt>Passed</dt><dd id="passed">—</dd></div>
+          <div class="panel metric"><dt>Failed</dt><dd id="failed">—</dd></div>
+          <div class="panel metric metric-parity"><dt>Behavior parity</dt><dd id="parity">—</dd></div>
+        </dl>
+      </section>
+      <section class="panel" id="regressions" aria-labelledby="regressions-heading">
+        <header class="panel-heading">
+          <h2 id="regressions-heading">Regressions</h2>
+          <span id="group-count" class="metadata"></span>
+        </header>
+        <p class="empty" id="regression-empty">Verify the target to see mismatch groups here.</p>
+        <ul id="group-list" class="groups" hidden></ul>
+        <div id="failure" class="failure" hidden>
+          <header class="section-heading">
+            <div><h3 id="request-path"></h3><p id="case-id" class="metadata"></p></div>
+            <button type="button" id="reproduce" class="button" disabled>Reproduce request</button>
+          </header>
+          <div id="differences"></div>
+          <details>
+            <summary>Saved request and responses</summary>
+            <div id="captures" class="captures"></div>
+          </details>
+        </div>
+      </section>
+      <section class="panel" id="benchmarks" aria-labelledby="benchmarks-heading">
+        <header class="panel-heading benchmark-heading">
+          <h2 id="benchmarks-heading">Performance benchmarks</h2>
+          <form id="benchmark-form" class="actions">
+            <label for="repeats">Repeats</label>
+            <input type="number" id="repeats" min="1" max="10" value="3" required>
+            <button class="button" id="benchmark" disabled>Run benchmark</button>
+          </form>
+        </header>
+        <p class="empty" id="benchmark-status">Run both APIs against the saved baseline to compare throughput and latency.</p>
+        <div class="table-scroll" id="benchmark-results" hidden>
+          <table>
+            <thead><tr><th>API</th><th>Repeat</th><th>Req/s</th><th>P50</th><th>P95</th><th>P99</th><th>First SSE (P50)</th><th>Unexpected</th></tr></thead>
+            <tbody id="benchmark-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer class="workspace-footer">Configuration <code id="config-path">—</code></footer>
+    </div>
+  </main>
+  <dialog id="compare-dialog" aria-labelledby="compare-heading">
+    <header class="panel-heading">
+      <h2 id="compare-heading">Compare one request</h2>
+      <button type="button" id="close-compare" class="button quiet">Close</button>
+    </header>
+    <form id="compare-form">
+      <p class="metadata">Send the same request to two running APIs. Put the route and query string in the path field.</p>
+      <div class="compare-fields">
+        <label>Source URL
+          <input id="compare-source" type="url" placeholder="http://127.0.0.1:8000" required autofocus>
+        </label>
+        <label>Target URL
+          <input id="compare-target" type="url" placeholder="http://127.0.0.1:3000" required>
+        </label>
+      </div>
+      <div class="compare-fields compare-route">
+        <label>Method
+          <select id="compare-method">
+            <option>GET</option><option>HEAD</option><option>POST</option><option>PUT</option>
+            <option>PATCH</option><option>DELETE</option><option>OPTIONS</option>
+          </select>
+        </label>
+        <label>Path and query
+          <input id="compare-path" placeholder="/items/42" value="/" required>
+        </label>
+      </div>
+      <details class="compare-options">
+        <summary>Request options</summary>
+        <div class="compare-fields">
+          <label>Headers (JSON)
+            <textarea id="compare-headers" rows="3" placeholder='{"content-type":"application/json"}'></textarea>
+          </label>
+          <label>Request body
+            <textarea id="compare-body" rows="3" placeholder='{"name":"sample"}'></textarea>
+          </label>
+        </div>
+      </details>
+      <div class="actions">
+        <button type="submit" class="button primary" id="compare-submit">Compare</button>
+      </div>
+      <p class="feedback" id="compare-feedback" role="status" hidden></p>
+      <div id="compare-result" hidden>
+        <div class="compare-fields compare-responses">
+          <div><h3>Source response</h3><pre id="compare-source-response"></pre></div>
+          <div><h3>Target response</h3><pre id="compare-target-response"></pre></div>
+        </div>
+        <div id="compare-differences" class="difference-table"></div>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

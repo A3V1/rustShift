@@ -1,0 +1,20 @@
+services:
+  source:
+    build:
+      context: examples/python-api
+    environment:
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8000:8000"
+    cpus: 1
+    mem_limit: 256m
+  target:
+    build:
+      context: .
+      dockerfile: examples/rust-api/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    cpus: 1
+    mem_limit: 256m

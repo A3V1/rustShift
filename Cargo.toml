@@ -1,0 +1,40 @@
+[package]
+name = "rustshift"
+version = "0.1.0"
+edition = "2021"
+description = "Behavioral verification for HTTP API migrations"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+thiserror = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+rmcp = { version = "3.4", features = ["transport-io"] }
+serde-saphyr = { version = "3.0.0", default-features = false, features = ["deserialize", "serialize"] }
+
+[[example]]
+name = "rust-api"
+path = "examples/rust-api/main.rs"
+
+[dev-dependencies]
+chrono = "0.4"
+uuid = { version = "1", features = ["v4", "serde"] }
+criterion = "0.5"
+
+[[bench]]
+name = "comparison"
+harness = false
+
+
+[[example]]
+name = "calculator-api"
+path = "examples/calculator-api/main.rs"

@@ -1,0 +1,10 @@
+{
+    "source": "http://127.0.0.1:8766",
+    "target": "https://jsonplaceholder.typicode.com",
+    "corpus": "corpus.jsonl",
+    "baseline": "../../target/public-baseline.jsonl",
+    "database": "../../target/public-demo.sqlite",
+    "concurrency": 1,
+    "timeout_ms": 30000,
+    "headers": []
+}

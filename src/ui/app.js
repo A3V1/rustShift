@@ -1,0 +1,303 @@
+const get = id => document.getElementById(id);
+const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+const rate = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const count = value => integer.format(value);
+const pendingButtons = [get("capture"), get("verify"), get("benchmark"), get("reproduce")];
+
+let project = null;
+let summary = null;
+let selected = null;
+let busy = false;
+
+function text(id, value) {
+  get(id).textContent = value;
+}
+
+function element(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value !== undefined) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+
+async function request(path, payload) {
+  const options = payload === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  };
+  const response = await fetch(path, options);
+  const content = response.headers.get("Content-Type") ?? "";
+  const result = content.includes("application/json") ? await response.json() : await response.text();
+  if (!response.ok) {
+    throw new Error(result.error ?? (result || `Request failed (${response.status})`));
+  }
+  return result;
+}
+
+function updateControls() {
+  const readiness = [project?.cases, project?.baseline_ready, project?.baseline_ready, selected];
+  pendingButtons.forEach((button, i) => { button.disabled = busy || !readiness[i]; });
+  get("upload").disabled = busy || !project;
+  get("refresh").disabled = busy;
+  get("open-compare").disabled = busy;
+  get("repeats").disabled = busy;
+  for (const button of get("group-list").querySelectorAll("button")) button.disabled = busy;
+}
+
+function announce(message, kind = "success") {
+  const node = get("feedback");
+  node.hidden = !message;
+  node.textContent = message;
+  node.dataset.kind = kind;
+}
+
+async function run(label, action) {
+  if (busy) return;
+  busy = true;
+  updateControls();
+  announce(label, "pending");
+  try {
+    const result = await action();
+    announce(result ?? "");
+  } catch (error) {
+    announce(error.message, "error");
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+async function refresh() {
+  project = await request("/api/project");
+  text("source", project.source);
+  text("target", project.target);
+  text("config-path", project.config_path);
+  const corpusName = project.corpus_path.split(/[\\/]/).at(-1);
+  text("corpus-name", project.cases
+    ? `${count(project.cases)} ${project.cases === 1 ? "case" : "cases"} · ${corpusName}`
+    : "No valid corpus loaded");
+  get("corpus-name").title = project.corpus_error ?? project.corpus_path;
+  text("upload", project.cases ? "Replace JSONL" : "Import JSONL");
+  renderBaselineStatus();
+  renderSummary(project.latest);
+}
+
+function renderBaselineStatus() {
+  const ready = project.baseline_ready;
+  get("baseline-status").dataset.ready = ready;
+  text("baseline-status", ready ? "Baseline ready" : "Baseline needed");
+}
+
+function renderSummary(next) {
+  if (summary?.run_id !== next?.run_id) {
+    selected = null;
+    get("failure").hidden = true;
+  }
+  summary = next;
+  const failed = summary ? summary.total - summary.passed : 0;
+  text("run-id", summary ? `Run #${summary.run_id}` : "No run yet");
+  text("total", summary ? count(summary.total) : "—");
+  text("passed", summary ? count(summary.passed) : "—");
+  text("failed", summary ? count(failed) : "—");
+  get("failed").dataset.hasFailures = failed > 0;
+  text("parity", summary ? `${rate.format(summary.parity_percent)}%` : "—");
+  const groups = Object.entries(summary?.groups ?? {}).sort((a, b) => b[1] - a[1]);
+  text("group-count", groups.length ? `${count(groups.length)} ${groups.length === 1 ? "group" : "groups"}` : "");
+  const list = get("group-list");
+  list.hidden = groups.length === 0;
+  list.replaceChildren(...groups.map(([fingerprint, size]) => {
+    const button = element("button", undefined, "group");
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(selected?.fingerprint === fingerprint));
+    button.append(element("code", fingerprint), element("span", `${count(size)} ${size === 1 ? "case" : "cases"}`));
+    const row = element("li");
+    row.append(button);
+    button.addEventListener("click", () => run("Reading saved mismatch…", async () => {
+      const failure = await request("/api/action", { action: "inspect", run_id: summary.run_id, fingerprint });
+      selected = failure;
+      for (const group of list.querySelectorAll("button")) group.setAttribute("aria-pressed", String(group === button));
+      renderFailure(failure);
+    }));
+    return row;
+  }));
+  text("regression-empty", summary ? "No regressions in this run." : "Verify the target to see mismatch groups here.");
+  get("regression-empty").hidden = groups.length > 0;
+}
+
+function renderDifferences(differences, title, output = get("differences")) {
+  output.replaceChildren(element("h4", title));
+  if (!differences.length) {
+    output.append(element("p", "This request now matches the saved baseline.", "metadata"));
+    return;
+  }
+  const table = element("table");
+  const head = table.createTHead().insertRow();
+  for (const name of ["Difference", "Expected", "Observed"]) head.append(element("th", name));
+  const body = table.createTBody();
+  for (const diff of differences) {
+    const row = body.insertRow();
+    row.insertCell().textContent = `${diff.kind} · ${diff.location || "(root)"}`;
+    row.insertCell().append(element("pre", diff.expected));
+    row.insertCell().append(element("pre", diff.actual));
+  }
+  output.append(table);
+}
+
+function responseText(response) {
+  if (!response) return "No response was saved.";
+  let body;
+  try {
+    body = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(response.body));
+  } catch {
+    body = `Binary body (${count(response.body.length)} bytes)`;
+  }
+  return `HTTP ${response.status}\n\n${body}`;
+}
+
+function renderFailure(failure) {
+  const requestCase = failure.baseline.case;
+  text("request-path", `${requestCase.method} ${requestCase.path}`);
+  text("case-id", `Case ${requestCase.id} · Run #${summary.run_id}`);
+  renderDifferences(failure.differences, "Recorded differences");
+  const entries = [
+    ["Request", JSON.stringify(requestCase, null, 2)],
+    ["Source baseline", responseText(failure.baseline.response)],
+    ["Observed target", responseText(failure.actual)],
+  ];
+  get("captures").replaceChildren(...entries.map(([name, value]) => {
+    const block = element("div");
+    block.append(element("h3", name), element("pre", value));
+    return block;
+  }));
+  get("failure").hidden = false;
+}
+
+function renderBenchmark(rows) {
+  const duration = microseconds => microseconds == null ? "—" : `${rate.format(microseconds / 1000)} ms`;
+  const unexpected = rows.reduce((sum, row) => sum + row.unexpected_responses, 0);
+  text("benchmark-status", unexpected
+    ? `${count(unexpected)} unexpected responses across all repeats.`
+    : "Every measured response matched the saved baseline.");
+  get("benchmark-rows").replaceChildren(...rows.map(row => {
+    const tr = element("tr");
+    const values = [
+      row.service === "source" ? "Source" : "Target",
+      row.repeat, rate.format(row.requests_per_second), duration(row.latency_us?.p50),
+      duration(row.latency_us?.p95), duration(row.latency_us?.p99),
+      duration(row.first_event_us?.p50), count(row.unexpected_responses),
+    ];
+    tr.append(...values.map(value => element("td", value)));
+    return tr;
+  }));
+  get("benchmark-results").hidden = false;
+}
+
+function clearBenchmark() {
+  get("benchmark-results").hidden = true;
+  get("benchmark-rows").replaceChildren();
+  text("benchmark-status", "Run both APIs against the saved baseline to compare throughput and latency.");
+}
+
+get("refresh").addEventListener("click", () => run("Refreshing workspace…", refresh));
+get("upload").addEventListener("click", () => get("corpus-file").click());
+get("corpus-file").addEventListener("change", event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  run("Validating corpus…", async () => {
+    const result = await request("/api/action", { action: "upload", corpus: await file.text() });
+    clearBenchmark();
+    await refresh();
+    return `Imported ${count(result.cases)} ${result.cases === 1 ? "case" : "cases"}.`;
+  });
+});
+get("capture").addEventListener("click", () => run("Capturing source baseline…", async () => {
+  const result = await request("/api/action", { action: "baseline" });
+  clearBenchmark();
+  await refresh();
+  return `Captured baseline for ${count(result.cases)} ${result.cases === 1 ? "case" : "cases"}.`;
+}));
+get("verify").addEventListener("click", () => run("Verifying target…", async () => {
+  renderSummary(await request("/api/action", { action: "verify" }));
+  return `${count(summary.passed)} of ${count(summary.total)} cases matched.`;
+}));
+get("reproduce").addEventListener("click", () => run("Replaying saved request…", async () => {
+  const result = await request("/api/action", { action: "reproduce", run_id: summary.run_id, case: selected.baseline.case.id });
+  renderDifferences(result.current_differences, "Reproduction differences");
+  return result.current_differences.length ? "The request still differs from the baseline." : "The request now matches.";
+}));
+get("benchmark-form").addEventListener("submit", event => {
+  event.preventDefault();
+  run("Benchmarking both APIs…", async () => {
+    const rows = await request("/api/action", { action: "benchmark", repeats: get("repeats").valueAsNumber });
+    renderBenchmark(rows);
+    return "Benchmark complete.";
+  });
+});
+
+const compareDialog = get("compare-dialog");
+get("open-compare").addEventListener("click", () => {
+  if (!get("compare-source").value) get("compare-source").value = project?.source ?? "";
+  if (!get("compare-target").value) get("compare-target").value = project?.target ?? "";
+  compareDialog.showModal();
+});
+get("close-compare").addEventListener("click", () => compareDialog.close());
+
+get("compare-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = get("compare-submit");
+  if (submit.disabled) return;
+  const feedback = get("compare-feedback");
+  feedback.hidden = false;
+  feedback.dataset.kind = "pending";
+  feedback.textContent = "Comparing responses…";
+  get("compare-result").hidden = true;
+  submit.disabled = true;
+  try {
+    const headers = JSON.parse(get("compare-headers").value.trim() || "{}");
+    if (!headers || Array.isArray(headers) || typeof headers !== "object" ||
+        Object.values(headers).some(value => typeof value !== "string")) {
+      throw new Error("Enter headers as a JSON object with string values.");
+    }
+    const body = get("compare-body").value;
+    const result = await request("/api/action", {
+      action: "compare",
+      source: get("compare-source").value.trim(),
+      target: get("compare-target").value.trim(),
+      request: {
+        id: "quick-compare",
+        method: get("compare-method").value,
+        path: get("compare-path").value.trim(),
+        headers,
+        body: body || undefined,
+      },
+    });
+    text("compare-source-response", result.source.error ?? responseText(result.source));
+    text("compare-target-response", result.target.error ?? responseText(result.target));
+    const differences = get("compare-differences");
+    differences.replaceChildren();
+    const transportError = result.source.error || result.target.error;
+    if (result.differences.length) renderDifferences(result.differences, "Differences", differences);
+    feedback.dataset.kind = transportError || result.differences.length ? "error" : "success";
+    feedback.textContent = transportError ? "A request failed. Check the response panels."
+      : result.differences.length ? "The responses differ." : "The responses match.";
+    get("compare-result").hidden = false;
+  } catch (error) {
+    feedback.dataset.kind = "error";
+    feedback.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+function updateNavigation() {
+  const hash = location.hash || "#workspace";
+  for (const link of document.querySelectorAll("nav a")) {
+    if (link.hash === hash) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("hashchange", updateNavigation);
+updateNavigation();
+run("Loading workspace…", refresh);
