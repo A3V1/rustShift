@@ -8,6 +8,7 @@ fn comparison(c: &mut Criterion) {
         status: 200,
         headers: BTreeMap::from([("content-type".into(), vec![b"application/json".to_vec()])]),
         body: br#"{"result":[1,2,3],"ok":true}"#.to_vec(),
+        original_body_hash: None,
         elapsed_us: 0,
         first_byte_us: None,
         first_event_us: None,

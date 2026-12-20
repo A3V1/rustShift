@@ -70,3 +70,28 @@ The original Windows setup remains available without Docker. It uses an older Re
 powershell.exe -NoProfile -File .\examples\netbox\setup.ps1
 .\target\nb-env\Scripts\python.exe .\examples\netbox\run.py --regression
 ```
+
+## Extended experiment
+
+The extended runner uses a separate workspace at `examples/netbox/target/extended`. It adds 9,994 synthetic warehouses, five page offsets up to 10,001, a projected region list, an invalid status, an invalid token and an anonymous POST with an empty object. Use the disposable fixture provided by the runner. The port rejects writes and unsupported credentials. It does not implement NetBox's general authorization model.
+
+```powershell
+cargo build --locked --bin rustshift
+cargo build --locked --manifest-path examples/netbox/Cargo.toml
+py -3.13 examples/netbox/run.py --docker --extended
+```
+
+For an installed native environment, run `target/nb-env/Scripts/python.exe examples/netbox/run.py --extended`. The runner captures once and exercises each deliberately broken target in isolation. It checks the named failing case and verifies the restored target against the same baseline.
+
+### Observed on 20 December 2026
+
+The Windows native run matched 27 of 27 requests at concurrency 8 before and after the four changes. [Saved mutation counts](../examples/netbox/results/2026-12-20-mutations.json) show the following results.
+
+| Deliberate change | Failing cases | Example case |
+| --- | ---: | --- |
+| Ignore the page offset | 6 | `sites-next` |
+| Remove status filtering | 2 | `sites-planned` |
+| Omit the slug | 15 | `site-west` |
+| Allow an invalid test token | 1 | `invalid-token` |
+
+This tests four specific changes. The failure counts overlap across runs. The port only supports the region projection `fields=id,name,slug`. A correct denial for a synthetic request says nothing about privileges granted to a real authenticated account.

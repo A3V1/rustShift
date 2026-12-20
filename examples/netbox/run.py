@@ -45,8 +45,10 @@ def main():
     parser.add_argument("--ui", action="store_true", help="Keep services up for the dashboard")
     parser.add_argument("--regression", action="store_true", help="Also test a broken page offset and recovery")
     parser.add_argument("--docker", action="store_true", help="Run NetBox, PostgreSQL and Redis in Docker")
+    parser.add_argument("--extended", action="store_true", help="Exercise 10,000 sites and run mutation checks")
     args = parser.parse_args()
     env = dict(os.environ, NETBOX_CONFIGURATION="demo_config", PYTHONPATH=str(HERE))
+    env["NB_SITE_COUNT"] = "10000" if args.extended else "6"
     for key in ("NB_SECRET", "NB_DB_PASSWORD", "NB_REDIS_PASSWORD", "NB_READER_PASSWORD"):
         env[key] = secrets.token_hex(32)
     with ExitStack() as stack:
@@ -89,14 +91,17 @@ def main():
             start([REDIS, config], 16379)
             print("Applying NetBox migrations to a fresh database. This can take several minutes.", flush=True)
             sp.run([*MANAGE, "migrate", "--noinput", "--verbosity", "0"], env=env, check=True)
-            print("Seeding six sites and creating a read-only database role.", flush=True)
+            print("Seeding sites and creating a read-only database role.", flush=True)
             sp.run([*MANAGE, "shell", "-c", (HERE / "seed.py").read_text()], env=env, check=True)
             start([*MANAGE, "runserver", "127.0.0.1:18080", "--noreload"], 18080, env=env)
         reader = "postgres://sites_reader:" + env["NB_READER_PASSWORD"] + "@127.0.0.1:15432/postgres"
-        def target(broken=False):
+        def target(broken="0"):
             return start([RUST], 13000, env=dict(os.environ, DATABASE_URL=reader,
-                                                NETBOX_DEMO_BUG="1" if broken else "0"))
+                                                NETBOX_DEMO_BUG="1" if broken is True else broken))
 
+        if args.extended:
+            from extended import exercise
+            return exercise(target, stop, CLI[0])
         rust_process = target()
         cases = [json.loads(line) for line in (HERE / "corpus.jsonl").read_text().splitlines()]
         for case in cases:

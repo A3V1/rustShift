@@ -21,7 +21,7 @@ REDIS = {
     for index, name in enumerate(("tasks", "caching"))
 }
 LOGIN_REQUIRED = False
-EXEMPT_VIEW_PERMISSIONS = ["dcim.site"]
+EXEMPT_VIEW_PERMISSIONS = ["dcim.site", "dcim.region"]
 if os.getenv("NB_CONTAINER"):
     DATABASES["default"].update(HOST="db", PORT=5432)
     for cache in REDIS.values():

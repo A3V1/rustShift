@@ -43,15 +43,32 @@ async fn sites(
     State(pool): State<PgPool>,
     OriginalUri(uri): OriginalUri,
     id: Option<Path<i64>>,
+    headers: axum::http::HeaderMap,
     Query(f): Query<Filters>,
 ) -> Result<(StatusCode, Json<Value>), StatusCode> {
+    let mutation = std::env::var("NETBOX_DEMO_BUG").unwrap_or_default();
+    if headers.contains_key("authorization") && mutation != "permission" {
+        return Ok((
+            StatusCode::FORBIDDEN,
+            Json(json!({"detail":"Invalid token"})),
+        ));
+    }
+    if let Some(status) = &f.status {
+        if !matches!(
+            status.as_str(),
+            "active" | "planned" | "staging" | "decommissioning" | "retired"
+        ) {
+            return Ok((
+                StatusCode::BAD_REQUEST,
+                Json(
+                    json!({"status":[format!("Select a valid choice. {status} is not one of the available choices.")]}),
+                ),
+            ));
+        }
+    }
     let limit = f.limit.unwrap_or(50);
     let offset = u64::from(f.offset.unwrap_or(0));
-    let row_offset = if std::env::var("NETBOX_DEMO_BUG").as_deref() == Ok("1") {
-        0
-    } else {
-        offset
-    };
+    let row_offset = if mutation == "1" { 0 } else { offset };
     let descending = f.ordering.as_deref() == Some("-name");
     if !matches!(f.ordering.as_deref(), None | Some("name" | "-name"))
         || !(1..=1000).contains(&limit)
@@ -61,7 +78,7 @@ async fn sites(
     let query = uri.query().unwrap_or_default();
     // A single statement keeps the count and page on the same database snapshot.
     let (count, mut rows): (i64, Value) = sqlx::query_as(include_str!("sites.sql"))
-        .bind(f.status)
+        .bind(if mutation == "filter" { None } else { f.status })
         .bind(f.q)
         .bind(i64::from(limit))
         .bind(if id.is_some() { 0 } else { row_offset as i64 })
@@ -77,6 +94,11 @@ async fn sites(
     let results = rows
         .as_array_mut()
         .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    if mutation == "field" {
+        for row in results.iter_mut() {
+            row.as_object_mut().unwrap().remove("slug");
+        }
+    }
     if let Some(fields) = f.fields.filter(|v| !v.is_empty()) {
         for row in results.iter_mut() {
             row.as_object_mut()
@@ -102,11 +124,33 @@ async fn sites(
     ))
 }
 
+async fn regions(
+    State(pool): State<PgPool>,
+    Query(filters): Query<Filters>,
+) -> Result<Json<Value>, StatusCode> {
+    if filters.fields.as_deref() != Some("id,name,slug") {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let rows:Value=sqlx::query_scalar("SELECT jsonb_agg(jsonb_build_object('id',id,'name',name,'slug',slug) ORDER BY tree_id,lft) FROM dcim_region")
+        .fetch_one(&pool).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(
+        json!({"count":rows.as_array().map_or(0, Vec::len),"next":null,"previous":null,"results":rows}),
+    ))
+}
+
+async fn deny_write() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({"detail":"Authentication credentials were not provided."})),
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPool::connect(&std::env::var("DATABASE_URL")?).await?;
     let app = Router::new()
-        .route(PATH, get(sites))
+        .route(PATH, get(sites).post(deny_write))
+        .route("/api/dcim/regions/", get(regions))
         .route("/api/dcim/sites/{id}/", get(sites))
         .with_state(pool);
     let address = std::env::var("SITES_LISTEN").unwrap_or_else(|_| "127.0.0.1:13000".into());

@@ -1,6 +1,6 @@
 use crate::config::{Case, Config};
-use anyhow::{bail, Result};
-use futures_util::{stream, StreamExt};
+use anyhow::Result;
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -12,6 +12,8 @@ pub struct Capture {
     pub status: u16,
     pub headers: BTreeMap<String, Vec<Vec<u8>>>,
     pub body: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_body_hash: Option<String>,
     pub elapsed_us: u64,
     pub first_byte_us: Option<u64>,
     pub first_event_us: Option<u64>,
@@ -31,6 +33,8 @@ pub enum RequestError {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Baseline {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     pub case: Case,
     pub response: Capture,
 }
@@ -63,7 +67,7 @@ pub async fn capture(
         request = request.body(body);
     }
     let start = Instant::now();
-    let response = request.send().await?;
+    let response = request.send().await.map_err(reqwest::Error::without_url)?;
     let status = response.status().as_u16();
     let mut headers = BTreeMap::<String, Vec<Vec<u8>>>::new();
     for (name, value) in response.headers() {
@@ -79,7 +83,7 @@ pub async fn capture(
     let mut first_event_us = None;
     let mut sse = crate::compare::SseDecoder::default();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
+        let chunk = chunk.map_err(reqwest::Error::without_url)?;
         if !chunk.is_empty() {
             first_byte_us.get_or_insert_with(|| start.elapsed().as_micros() as u64);
         }
@@ -91,36 +95,15 @@ pub async fn capture(
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(Capture {
+    let mut capture = Capture {
         status,
         headers,
         body,
+        original_body_hash: None,
         first_byte_us,
         first_event_us,
         elapsed_us: start.elapsed().as_micros() as u64,
-    })
-}
-
-pub async fn collect(
-    config: &Config,
-    origin: &str,
-    cases: &[Case],
-) -> Result<Vec<Result<Capture, RequestError>>> {
-    let client = client(config)?;
-    let mut requests = Vec::with_capacity(cases.len());
-    for case in cases {
-        requests.push(capture(&client, origin, case, config.max_body_bytes));
-    }
-    Ok(stream::iter(requests)
-        .buffered(config.concurrency)
-        .collect()
-        .await)
-}
-
-pub fn matching_baseline(path: &std::path::Path, cases: &[Case]) -> Result<Vec<Baseline>> {
-    let rows: Vec<Baseline> = crate::config::json_lines(path)?;
-    if !rows.iter().map(|row| &row.case).eq(cases.iter()) {
-        bail!("baseline and corpus differ. Capture a fresh baseline for this corpus.");
-    }
-    Ok(rows)
+    };
+    crate::redact::response(&mut capture);
+    Ok(capture)
 }

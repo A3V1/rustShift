@@ -18,6 +18,39 @@ struct Cli {
 enum Command {
     /// Create a default configuration file.
     Init,
+    /// Start a temporary local demo with a deliberate pagination mismatch.
+    Demo {
+        #[arg(long, default_value_t = 8484)]
+        port: u16,
+    },
+    /// Convert HAR or Postman JSON into a request corpus.
+    Import {
+        file: PathBuf,
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Exercise a JSON sequence against both live APIs with separate extracted IDs.
+    Scenario { file: PathBuf },
+    /// Remove query parameters and JSON fields while preserving the failure fingerprint.
+    Minimize {
+        #[command(flatten)]
+        selection: FailureSelection,
+        #[arg(long, default_value_t=32,value_parser=clap::value_parser!(u16).range(1..=256))]
+        max_trials: u16,
+        #[arg(long)]
+        allow_writes: bool,
+    },
+    /// Serve a loopback, read-only traffic mirror. Only the source response reaches clients.
+    Shadow {
+        #[arg(long, default_value_t = 8485)]
+        port: u16,
+        #[arg(long, required = true)]
+        path: Vec<String>,
+        #[arg(long)]
+        query: Vec<String>,
+        #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u8).range(0..=100))]
+        sample: u8,
+    },
     /// Generate cases with the bundled Python generator.
     Generate {
         #[arg(long, default_value_t = 100)]
@@ -61,7 +94,10 @@ enum Command {
         #[arg(long)]
         require_parity: bool,
     },
-    /// Print a verification report.
+    /// List the 50 most recent runs, including older workspace versions.
+    History,
+    /// Print migration readiness and per-endpoint latency for a saved run.
+    #[command(alias = "readiness")]
     Report {
         /// Use this run instead of the latest one.
         #[arg(long)]
@@ -128,6 +164,8 @@ impl FailureSelection {
 enum ReportFormat {
     Json,
     Terminal,
+    Html,
+    Junit,
 }
 
 #[derive(Clone, ValueEnum)]
@@ -155,8 +193,21 @@ fn print_json(value: &impl Serialize) -> Result<()> {
 }
 
 #[tokio::main]
-async fn main() -> Result<std::process::ExitCode> {
-    let cli = Cli::parse();
+async fn main() -> std::process::ExitCode {
+    match run(Cli::parse()).await {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("Error: {error:#}");
+            std::process::ExitCode::from(2)
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<std::process::ExitCode> {
+    if let Command::Demo { port } = cli.command {
+        rustshift::demo::run(port).await?;
+        return Ok(std::process::ExitCode::SUCCESS);
+    }
     let path = config_path(cli.config)?;
     if matches!(cli.command, Command::Init) {
         let file = OpenOptions::new()
@@ -169,7 +220,41 @@ async fn main() -> Result<std::process::ExitCode> {
     }
     let config = Config::load(&path)?;
     match cli.command {
-        Command::Init => unreachable!(),
+        Command::Init | Command::Demo { .. } => unreachable!(),
+        Command::Import { file, output } => {
+            let out = output.as_deref().unwrap_or(&config.corpus);
+            anyhow::ensure!(
+                !out.try_exists()?,
+                "Output already exists. Choose another --output file."
+            );
+            println!("Imported {} cases", rustshift::extras::import(&file, out)?);
+        }
+        Command::Minimize {
+            selection,
+            max_trials,
+            allow_writes,
+        } => print_json(
+            &rustshift::extras::minimize(
+                &config,
+                selection.read(&config).await?,
+                max_trials.into(),
+                allow_writes,
+            )
+            .await?,
+        )?,
+        Command::Scenario { file } => {
+            let (matched, result) = rustshift::extras::scenario(&config, &file).await?;
+            print_json(&result)?;
+            if !matched {
+                return Ok(std::process::ExitCode::from(1));
+            }
+        }
+        Command::Shadow {
+            port,
+            path,
+            query,
+            sample,
+        } => rustshift::shadow::serve(config, port, path, query, sample).await?,
         Command::Generate {
             count,
             seed,
@@ -244,21 +329,15 @@ async fn main() -> Result<std::process::ExitCode> {
                 return Ok(std::process::ExitCode::from(1));
             }
         }
+        Command::History => print_json(&storage::history(&config.database).await?)?,
         Command::Report { run_id, format } => {
             let summary = storage::run_summary(&config.database, run_id).await?;
             match format {
                 ReportFormat::Json => print_json(&summary)?,
-                ReportFormat::Terminal => {
-                    println!(
-                        "Verification run {}\n{} passed, {} failed ({:.2}% parity)",
-                        summary.run_id,
-                        summary.passed,
-                        summary.total - summary.passed,
-                        summary.parity_percent,
-                    );
-                    for (fingerprint, count) in summary.groups {
-                        println!("{count:>5}  {fingerprint}");
-                    }
+                ReportFormat::Terminal => print!("{}", rustshift::report::terminal(&summary)),
+                ReportFormat::Html => println!("{}", rustshift::report::html(&summary)),
+                ReportFormat::Junit => {
+                    println!("{}", storage::junit(&config.database, &summary).await?)
                 }
             }
         }

@@ -1,0 +1,27 @@
+{
+  "sites": 10000,
+  "cases": 27,
+  "concurrency": 8,
+  "mutations": [
+    {
+      "kind": "pagination",
+      "detected_by": "sites-next",
+      "failed": 6
+    },
+    {
+      "kind": "filter",
+      "detected_by": "sites-planned",
+      "failed": 2
+    },
+    {
+      "kind": "field",
+      "detected_by": "site-west",
+      "failed": 15
+    },
+    {
+      "kind": "permission",
+      "detected_by": "invalid-token",
+      "failed": 1
+    }
+  ]
+}

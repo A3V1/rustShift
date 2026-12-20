@@ -143,6 +143,23 @@ impl Comparator for Body {
             }
             return;
         }
+        // A scrubbed JSON preview can hide whitespace and ordering changes.
+        if expected.original_body_hash.is_some() || actual.original_body_hash.is_some() {
+            let digest = |c: &Capture| {
+                c.original_body_hash
+                    .clone()
+                    .unwrap_or_else(|| format!("{:x}", Sha256::digest(&c.body)))
+            };
+            if digest(expected) != digest(actual) {
+                out.push(Difference::new(
+                    "body",
+                    "",
+                    digest(expected),
+                    digest(actual),
+                ));
+            }
+            return;
+        }
         if expected.body != actual.body {
             let preview = |body: &[u8]| {
                 format!(
@@ -269,25 +286,16 @@ fn json_diff(
 }
 
 fn numbers_match(a: &serde_json::Number, b: &serde_json::Number, tolerance: f64) -> bool {
-    let integer = |n: &serde_json::Number| {
-        n.as_i64()
-            .map(i128::from)
-            .or_else(|| n.as_u64().map(i128::from))
-    };
-    match (integer(a), integer(b)) {
-        (Some(a), Some(b)) => a.abs_diff(b) <= tolerance as u128,
-        (Some(integer), None) | (None, Some(integer)) => {
-            let other = if a.is_f64() { a } else { b };
-            let rounded = integer as f64;
-            let rounding_error = integer - rounded as i128;
-            other
-                .as_f64()
-                .is_some_and(|float| ((rounded - float) + rounding_error as f64).abs() <= tolerance)
-        }
-        (None, None) => match (a.as_f64(), b.as_f64()) {
-            (Some(a), Some(b)) => (a - b).abs() <= tolerance,
-            _ => false,
-        },
+    // Subtract the round-trippable decimal representations. A binary float
+    // subtraction can put 1.01 - 1.00 just outside an inclusive 0.01 limit.
+    let decimal = |value: String| value.parse::<bigdecimal::BigDecimal>();
+    match (
+        decimal(a.to_string()),
+        decimal(b.to_string()),
+        decimal(tolerance.to_string()),
+    ) {
+        (Ok(a), Ok(b), Ok(limit)) => (a - b).abs() <= limit,
+        _ => false,
     }
 }
 
@@ -434,11 +442,33 @@ mod tests {
     }
 
     #[test]
+    fn decimal_tolerances_are_inclusive_without_widening_the_limit() {
+        let matches = |left, right, tolerance| {
+            numbers_match(
+                &serde_json::Number::from_f64(left).unwrap(),
+                &serde_json::Number::from_f64(right).unwrap(),
+                tolerance,
+            )
+        };
+        assert!(matches(1.0, 1.01, 0.01));
+        assert!(matches(-1.01, -1.0, 0.01));
+        assert!(matches(1e-20, 2e-20, 1e-20));
+        assert!(!matches(1.0, 1.0100000000000002, 0.01));
+        assert!(!matches(0.0, f64::MIN_POSITIVE, 0.0));
+        assert!(numbers_match(
+            &1.into(),
+            &serde_json::Number::from_f64(1.01).unwrap(),
+            0.01
+        ));
+    }
+
+    #[test]
     fn exact_json_comparison_detects_serialization_differences() {
         let expected = Capture {
             status: 200,
             headers: BTreeMap::from([("content-type".into(), vec![b"application/json".to_vec()])]),
             body: br#"{"value":1}"#.to_vec(),
+            original_body_hash: None,
             elapsed_us: 0,
             first_byte_us: None,
             first_event_us: None,
@@ -457,11 +487,38 @@ mod tests {
     }
 
     #[test]
+    fn masking_preserves_exact_comparison() {
+        let mut a = Capture {
+            status: 200,
+            headers: BTreeMap::from([("content-type".into(), vec![b"application/json".to_vec()])]),
+            body: br#"{"token":"example"}"#.to_vec(),
+            original_body_hash: None,
+            elapsed_us: 0,
+            first_byte_us: None,
+            first_event_us: None,
+        };
+        let mut b = Capture {
+            body: br#"{"token": "example"}"#.to_vec(),
+            ..a.clone()
+        };
+        crate::redact::response(&mut a);
+        crate::redact::response(&mut b);
+        assert_eq!(a.body, b.body);
+        assert!(compare(&a, &b, &Config::default()).is_empty());
+        let c = Config {
+            json_comparison: JsonComparison::Exact,
+            ..Config::default()
+        };
+        assert_eq!(compare(&a, &b, &c)[0].kind, "body");
+    }
+
+    #[test]
     fn checkpoints_report_the_first_difference_even_if_the_response_matches() {
         let trace = |value: &[u8]| Capture {
             status: 200,
             headers: BTreeMap::from([("x-checkpoints".into(), vec![value.to_vec()])]),
             body: b"same".to_vec(),
+            original_body_hash: None,
             elapsed_us: 0,
             first_byte_us: None,
             first_event_us: None,

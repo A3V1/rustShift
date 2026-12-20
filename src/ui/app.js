@@ -42,7 +42,7 @@ function updateControls() {
   get("refresh").disabled = busy;
   get("open-compare").disabled = busy;
   get("repeats").disabled = busy;
-  for (const button of get("group-list").querySelectorAll("button")) button.disabled = busy;
+  for (const button of document.querySelectorAll("#group-list button, #history button")) button.disabled = busy;
 }
 
 function announce(message, kind = "success") {
@@ -81,6 +81,7 @@ async function refresh() {
   text("upload", project.cases ? "Replace JSONL" : "Import JSONL");
   renderBaselineStatus();
   renderSummary(project.latest);
+  renderHistory();
 }
 
 function renderBaselineStatus() {
@@ -95,6 +96,14 @@ function renderSummary(next) {
     get("failure").hidden = true;
   }
   summary = next;
+  const historical = summary && summary.run_id !== project.latest?.run_id;
+  text("results-heading", historical ? "Saved verification" : "Latest verification");
+  get("stale").hidden = !historical && !project.stale;
+  text("stale", historical ? "Viewing a historical run. Refresh to return to current results." :
+    "The last run used different inputs or has no version information. Verify this workspace to see current results.");
+  get("download").hidden = !summary;
+  if (summary) get("download").href = "/api/report/" + summary.run_id;
+  renderReadiness();
   const failed = summary ? summary.total - summary.passed : 0;
   text("run-id", summary ? `Run #${summary.run_id}` : "No run yet");
   text("total", summary ? count(summary.total) : "—");
@@ -110,7 +119,8 @@ function renderSummary(next) {
     const button = element("button", undefined, "group");
     button.type = "button";
     button.setAttribute("aria-pressed", String(selected?.fingerprint === fingerprint));
-    button.append(element("code", fingerprint), element("span", `${count(size)} ${size === 1 ? "case" : "cases"}`));
+    button.title = fingerprint;
+    button.append(element("code", summary.readiness?.labels[fingerprint] ?? fingerprint), element("span", `${count(size)} ${size === 1 ? "case" : "cases"}`));
     const row = element("li");
     row.append(button);
     button.addEventListener("click", () => run("Reading saved mismatch…", async () => {
@@ -137,6 +147,7 @@ function renderDifferences(differences, title, output = get("differences")) {
   const body = table.createTBody();
   for (const diff of differences) {
     const row = body.insertRow();
+    row.dataset.change = diff.expected === "<missing>" ? "added" : diff.actual === "<missing>" ? "removed" : "changed";
     row.insertCell().textContent = `${diff.kind} · ${diff.location || "(root)"}`;
     row.insertCell().append(element("pre", diff.expected));
     row.insertCell().append(element("pre", diff.actual));
@@ -220,8 +231,25 @@ get("capture").addEventListener("click", () => run("Capturing source baseline…
   return `Captured baseline for ${count(result.cases)} ${result.cases === 1 ? "case" : "cases"}.`;
 }));
 get("verify").addEventListener("click", () => run("Verifying target…", async () => {
-  renderSummary(await request("/api/action", { action: "verify" }));
-  return `${count(summary.passed)} of ${count(summary.total)} cases matched.`;
+  get("running").hidden = false;
+  get("progress").removeAttribute("value");
+  text("completed", "Checking inputs…");
+  get("cancel").disabled = false;
+  const timer = setInterval(async () => {
+    const status = await request("/api/progress").catch(() => null);
+    if (!status?.total) return;
+    get("progress").max = status.total;
+    get("progress").value = status.completed;
+    text("completed", count(status.completed) + " / " + count(status.total));
+  }, 350);
+  try {
+    const result = await request("/api/action", {action:"verify"});
+    await refresh();
+    return count(result.passed) + " of " + count(result.total) + " cases matched.";
+  } finally {
+    clearInterval(timer);
+    get("running").hidden = true;
+  }
 }));
 get("reproduce").addEventListener("click", () => run("Replaying saved request…", async () => {
   const result = await request("/api/action", { action: "reproduce", run_id: summary.run_id, case: selected.baseline.case.id });
@@ -302,3 +330,89 @@ function updateNavigation() {
 window.addEventListener("hashchange", updateNavigation);
 updateNavigation();
 run("Loading workspace…", refresh);
+
+get("cancel").addEventListener("click", async () => {
+  get("cancel").disabled = true;
+  try { await request("/api/cancel", {}); }
+  catch (error) { announce(error.message, "error"); get("cancel").disabled = false; }
+});
+
+function ms(us) {
+  return us == null ? "—" : (us / 1000).toFixed(2) + " ms";
+}
+
+function renderHistory() {
+  const rows = get("history-rows");
+  rows.replaceChildren();
+  const max = Math.max(1, ...project.history.map(r => r.target_p95_us ?? 0));
+  for (const saved of project.history) {
+    const row = rows.insertRow();
+    const button = element("button", "#" + saved.run_id, "button");
+    button.addEventListener("click", () => run("Opening report…", async () => {
+      renderSummary(await request("/api/action", {action:"report", run_id:saved.run_id}));
+      get("results-heading").scrollIntoView();
+    }));
+    row.insertCell().append(button);
+    row.insertCell().textContent = saved.created_at ? new Date(saved.created_at).toLocaleString() : "Legacy run";
+    row.insertCell().textContent = saved.version?.baseline.slice(0, 10) ?? "—";
+    for (const [value, limit, label] of [[saved.passed, saved.total, rate.format(100*saved.passed/saved.total)+"%"],
+      [saved.target_p95_us, max, ms(saved.target_p95_us)]]) {
+      const cell = row.insertCell();
+      if (value != null) {
+        const bar = element("progress");
+        bar.max = limit;
+        bar.value = value;
+        bar.setAttribute("aria-label",label);
+        cell.append(bar);
+      }
+      cell.append(label);
+    }
+  }
+  if (!project.history.length) rows.insertRow().insertCell().textContent = "No saved runs.";
+}
+
+function renderReadiness() {
+  const report = summary?.readiness;
+  get("endpoint-report").hidden = !report;
+  get("ready-status").hidden = !report;
+  if (!report) {
+    text("changes", summary ? "This older run has no endpoint metrics." : "Verify the target to see matching endpoints and blockers.");
+    return;
+  }
+  const blockers = report.endpoints.filter(row => row.total !== row.passed).length;
+  get("ready-status").dataset.ready = !blockers;
+  text("ready-status", blockers ? count(blockers) + " blocked" : "All tested cases match");
+  text("changes", report.previous_run ?
+    "Since #" + report.previous_run + " · " + report.new_failures.length + " new failures · " + report.resolved.length + " resolved" +
+    (report.new_failures.length ? " · New " + report.new_failures.slice(0,6).join(", ") : "") +
+    (report.resolved.length ? " · Resolved " + report.resolved.slice(0,6).join(", ") : "")
+    : "First verification for this corpus, baseline and settings.");
+  text("report-note", "Baseline " + report.version.baseline.slice(0,12) + " · Corpus " + report.version.corpus.slice(0,12) +
+    (report.revision ? " · Commit " + report.revision.slice(0,12) : "") +
+    " · Timings use paired responses from capture and verification. Use benchmarks for controlled measurements.");
+  const options = (id, label, values) => get(id).replaceChildren(new Option(label, ""), ...Array.from(new Set(values)).sort().map(v => new Option(v, v)));
+  options("kind-filter", "All failure types", report.endpoints.flatMap(e => e.kinds ?? []));
+  options("method-filter", "All methods", report.endpoints.map(e => e.route.split(" ")[0]));
+  options("status-filter", "All statuses", report.endpoints.flatMap(e => Object.keys(e.statuses)));
+  get("route-filter").value = "";
+  get("blocked").checked = false;
+  renderEndpoints();
+}
+
+function renderEndpoints() {
+  const rows = get("endpoint-rows");
+  rows.replaceChildren();
+  for (const e of summary.readiness.endpoints) {
+    if (!e.route.toLowerCase().includes(get("route-filter").value.toLowerCase()) ||
+      (get("method-filter").value && !e.route.startsWith(get("method-filter").value+" ")) ||
+      (get("status-filter").value && !Object.hasOwn(e.statuses, get("status-filter").value)) ||
+      (get("kind-filter").value && !e.kinds?.includes(get("kind-filter").value)) ||
+      (get("blocked").checked && e.total === e.passed)) continue;
+    const row = rows.insertRow();
+    row.dataset.failed = e.total !== e.passed;
+    const ratio = e.target_p95_us && e.passed === e.total ? (e.source_p95_us/e.target_p95_us).toFixed(2)+"×" : "—";
+    for (const value of [e.route, e.passed+"/"+e.total, e.previous_passed == null ? "—" : e.previous_passed+"/"+e.total, ms(e.source_p95_us), ms(e.target_p95_us),ratio]) row.insertCell().textContent = value;
+  }
+  if (!rows.children.length) rows.insertRow().insertCell().textContent = "No matching endpoints";
+}
+for (const name of ["route-filter","method-filter","status-filter","kind-filter","blocked"]) get(name).addEventListener("input",renderEndpoints);

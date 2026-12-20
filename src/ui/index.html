@@ -14,6 +14,8 @@
     <a class="brand" href="#workspace"><span class="logo" aria-hidden="true">R<span>↗</span></span>RustShift</a>
     <nav aria-label="Workspace">
       <a href="#workspace" aria-current="location"><span aria-hidden="true">▦</span> Overview</a>
+      <a href="#readiness"><span aria-hidden="true">≡</span> Readiness</a>
+      <a href="#history"><span aria-hidden="true">◷</span> History</a>
       <a href="#regressions"><span aria-hidden="true">◇</span> Regressions</a>
       <a href="#benchmarks"><span aria-hidden="true">⌁</span> Benchmarks</a>
     </nav>
@@ -39,6 +41,7 @@
         </div>
       </header>
       <p class="feedback" id="feedback" role="status" aria-live="polite" hidden></p>
+      <div class="actions" id="running" hidden><progress id="progress"></progress><span id="completed" class="metadata"></span><button class="button" id="cancel">Cancel verification</button></div>
       <section class="panel" aria-labelledby="environment-heading">
         <header class="panel-heading">
           <h2 id="environment-heading">API endpoints</h2>
@@ -64,14 +67,30 @@
       <section aria-labelledby="results-heading">
         <div class="section-heading">
           <h2 id="results-heading">Latest verification</h2>
-          <span id="run-id" class="metadata">No run yet</span>
+          <div class="actions"><span id="run-id" class="metadata">No run yet</span><a class="button" id="download" hidden download>Export HTML</a></div>
         </div>
+        <p id="stale" class="feedback" data-kind="error" hidden></p>
         <dl class="metrics">
           <div class="panel metric"><dt>Requests tested</dt><dd id="total">—</dd></div>
           <div class="panel metric"><dt>Passed</dt><dd id="passed">—</dd></div>
           <div class="panel metric"><dt>Failed</dt><dd id="failed">—</dd></div>
           <div class="panel metric metric-parity"><dt>Behavior parity</dt><dd id="parity">—</dd></div>
         </dl>
+      </section>
+      <section class="panel" id="readiness">
+        <header class="panel-heading"><h2>Migration readiness</h2><span id="ready-status" class="status"></span></header>
+        <p class="empty" id="changes"></p>
+        <div id="endpoint-report" hidden>
+          <div class="actions filters">
+            <input id="route-filter" placeholder="Filter by route" aria-label="Filter by route" type="search">
+            <select id="method-filter" aria-label="Method"></select>
+            <select id="status-filter" aria-label="Target HTTP status"></select>
+            <select id="kind-filter" aria-label="Failure type"></select>
+            <label><input type="checkbox" id="blocked"> Failures only</label>
+          </div>
+          <div class="table-scroll"><table><thead><tr><th>Endpoint</th><th>Matches</th><th>Previous</th><th>Source p95</th><th>Target p95</th><th>Speedup</th></tr></thead><tbody id="endpoint-rows"></tbody></table></div>
+          <p class="metadata note" id="report-note"></p>
+        </div>
       </section>
       <section class="panel" id="regressions" aria-labelledby="regressions-heading">
         <header class="panel-heading">
@@ -91,6 +110,10 @@
             <div id="captures" class="captures"></div>
           </details>
         </div>
+      </section>
+      <section class="panel" id="history">
+        <header class="panel-heading"><h2>Run history</h2><span class="metadata">Last 50 runs · all versions</span></header>
+        <div class="table-scroll"><table><thead><tr><th>Run</th><th>Local time</th><th>Baseline</th><th>Parity</th><th>Target p95</th></tr></thead><tbody id="history-rows"></tbody></table></div>
       </section>
       <section class="panel" id="benchmarks" aria-labelledby="benchmarks-heading">
         <header class="panel-heading benchmark-heading">
@@ -118,7 +141,7 @@
       <button type="button" id="close-compare" class="button quiet">Close</button>
     </header>
     <form id="compare-form">
-      <p class="metadata">Send the same request to two running APIs. Put the route and query string in the path field.</p>
+      <p class="metadata">Compare two live APIs using this workspace’s comparison rules, timeout and response size limit. Include the query string in the path.</p>
       <div class="compare-fields">
         <label>Source URL
           <input id="compare-source" type="url" placeholder="http://127.0.0.1:8000" required autofocus>

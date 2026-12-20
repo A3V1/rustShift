@@ -1,5 +1,7 @@
 # NetBox sites benchmark
 
+[Jump to the 10,000-site follow-up](#larger-inventory) for results with the streaming runner.
+
 **13 December 2026.** All 6,480 timed responses matched the NetBox baseline. At eight requests in flight, the Rust sites port handled 1,440 requests/s compared with 9.75 for NetBox. The [12 measured batches](../examples/netbox/results/2026-12-13.json) include 360 expected 404s and zero transport errors.
 
 **Interpretation.** This is a comparison of a full NetBox instance with a two-route implementation on six records. The [Rust query](../examples/netbox/src/sites.sql) builds nested JSON directly in PostgreSQL. The port omits much of NetBox's middleware, permissions, extensibility and query behavior. Those design differences are part of the result. The measurements do not isolate the effect of the programming language.
@@ -70,3 +72,29 @@ The [Compose overlay](../examples/netbox/benchmark.yaml) gives each application 
 - API CPU per request uses the change in the container's cgroup v2 `usage_usec` divided by the batch size. CPU utilization uses that change divided by elapsed time, with 100% representing one core. The monitoring window surrounds the RustShift process, so it includes client setup and response comparison time. HTTP throughput and latency exclude that extra time.
 - Memory is sampled anonymous memory from `memory.stat` in each API container at the beginning, roughly every 100 ms and at the end. It includes worker processes and the small monitoring shell, excludes file-backed pages, and can miss brief peaks. The table reports the median of the sampled peaks. It is not total system RAM.
 - PostgreSQL CPU is measured separately over the batch window. Redis, Docker infrastructure and client CPU are excluded. These are warm, read-only measurements with a small dataset. They cannot establish production capacity, overall infrastructure savings or performance at larger data sizes.
+
+## Larger inventory
+
+On 20 December 2026, the Docker benchmark used 10,000 synthetic sites, eight concurrent requests and the same 18 read-only cases. The [four saved batches](../examples/netbox/results/2026-12-20.json) cover 40 cycles per batch and two timed batches per service. The preflight matched 720/720 cases. All 2,880 timed responses matched, including 160 expected HTTP 404 responses. No transport errors occurred. The [27-case mutation study](netbox-case-study.md#extended-experiment) tests correctness separately.
+
+| API | Requests/s | Mean ms | P95 ms | API CPU ms/request | DB CPU ms/request | Sampled peak API anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NetBox | 7.15 | 1116.25 | 1841.12 | 139.85 | 95.07 | 240.61 |
+| Rust sites | 120.89 | 64.54 | 297.43 | 1.03 | 62.34 | 2.15 |
+
+Each value is the median across the two runs. Both applications had the same container limits. NetBox ran first in the first timed pair and Rust ran first in the second pair. The streaming runner includes baseline parsing and response comparison in batch throughput. Per-request latency ends at the last response body byte.
+
+The specialized Rust port still handles only two routes. The inventory size, runner and host load changed from the earlier experiment. Other builds ran on the same host during part of this experiment. These results describe the two implementations under this workload.
+
+Reproduce the workload from the repository root in a fresh PowerShell session with Docker Desktop running.
+
+```powershell
+cargo build --locked --release --bin rustshift
+$env:NB_SITE_COUNT="10000"
+$env:RUSTSHIFT_CYCLES="40"
+$env:RUSTSHIFT_LEVELS="8"
+$env:RUSTSHIFT_REPEATS="2"
+py -3.13 examples/netbox/benchmark.py
+```
+
+The runner saves the raw results and HTML report in `examples/netbox/target/benchmark-10000.json` and `benchmark-10000.html`.

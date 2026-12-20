@@ -1,6 +1,7 @@
 use crate::{
     compare::Difference,
     engine::{Baseline, Capture},
+    report::Report,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,8 @@ pub struct Summary {
     pub passed: usize,
     pub parity_percent: f64,
     pub groups: BTreeMap<String, usize>,
+    pub created_at: Option<String>,
+    pub readiness: Option<Report>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -32,52 +35,144 @@ pub async fn open(path: &Path) -> Result<SqliteConnection> {
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(10));
     let mut db = SqliteConnection::connect_with(&options).await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS runs (
-        id INTEGER PRIMARY KEY, total INTEGER NOT NULL, passed INTEGER NOT NULL
-    )",
-    )
-    .execute(&mut db)
-    .await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS failures (
-        run_id INTEGER NOT NULL REFERENCES runs(id), case_id TEXT NOT NULL,
-        fingerprint TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(run_id, case_id)
-    )",
-    )
-    .execute(&mut db)
-    .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS failure_group ON failures(run_id, fingerprint)")
-        .execute(&mut db)
+    let mut tx = db.begin().await?;
+    sqlx::query(include_str!("../migrations/001_history.sql"))
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(db)
 }
 
-pub async fn store(path: &Path, total: usize, failures: &[Failure]) -> Result<Summary> {
+pub(crate) async fn store(
+    path: &Path,
+    cases: &[String],
+    failures: impl Iterator<Item = Result<Failure>>,
+    mut report: Report,
+) -> Result<Summary> {
     let mut db = open(path).await?;
     let mut tx = db.begin().await?;
-    let passed = total - failures.len();
-    let run = sqlx::query("INSERT INTO runs(total, passed) VALUES (?, ?)")
-        .bind(total as i64)
-        .bind(passed as i64)
+    let run = sqlx::query("INSERT INTO runs(total, passed) VALUES (?, 0)")
+        .bind(cases.len() as i64)
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
-    let mut groups = BTreeMap::new();
+    let mut passed = cases.len();
     for failure in failures {
+        let failure = failure?;
+        passed -= 1;
         sqlx::query(
             "INSERT INTO failures(run_id, case_id, fingerprint, payload) VALUES (?, ?, ?, ?)",
         )
         .bind(run)
         .bind(&failure.baseline.case.id)
         .bind(&failure.fingerprint)
-        .bind(serde_json::to_string(failure)?)
+        .bind(serde_json::to_string(&failure)?)
         .execute(&mut *tx)
         .await?;
-        *groups.entry(failure.fingerprint.clone()).or_insert(0) += 1;
     }
+    sqlx::query("UPDATE runs SET passed=? WHERE id=?")
+        .bind(passed as i64)
+        .bind(run)
+        .execute(&mut *tx)
+        .await?;
+    let version = serde_json::to_string(&report.version)?;
+    let previous: Option<(i64, String)> = sqlx::query_as(
+        "SELECT run_id, report FROM run_details WHERE version=? ORDER BY run_id DESC LIMIT 1",
+    )
+    .bind(&version)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((id, old)) = previous {
+        let old: Report = serde_json::from_str(&old)?;
+        report.previous_run = Some(id);
+        for (now, before) in report.endpoints.iter_mut().zip(old.endpoints) {
+            if now.route == before.route {
+                now.previous_passed = Some(before.passed);
+            }
+        }
+        for (a, b, changes) in [
+            (run, id, &mut report.new_failures),
+            (id, run, &mut report.resolved),
+        ] {
+            *changes = sqlx::query_scalar(
+                "SELECT case_id FROM failures WHERE run_id=? EXCEPT
+                SELECT case_id FROM failures WHERE run_id=? ORDER BY case_id",
+            )
+            .bind(a)
+            .bind(b)
+            .fetch_all(&mut *tx)
+            .await?;
+        }
+    }
+    sqlx::query(
+        "INSERT INTO run_details(run_id,version,report,case_ids,target_p95_us) VALUES(?,?,?,?,?)",
+    )
+    .bind(run)
+    .bind(version)
+    .bind(serde_json::to_string(&report)?)
+    .bind(serde_json::to_string(cases)?)
+    .bind(report.target_p95_us.map(|n| n as i64))
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(summary(run, total, passed, groups))
+    run_summary(path, Some(run)).await
+}
+
+#[derive(Serialize)]
+pub struct History {
+    pub run_id: i64,
+    pub total: i64,
+    pub passed: i64,
+    pub created_at: Option<String>,
+    pub target_p95_us: Option<i64>,
+    pub version: Option<crate::data::Version>,
+}
+
+pub async fn history(path: &Path) -> Result<Vec<History>> {
+    if !path.try_exists()? {
+        return Ok(vec![]);
+    }
+    let mut db = open(path).await?;
+    let rows = sqlx::query(
+        "SELECT id,total,passed,created_at,target_p95_us,version FROM runs
+         LEFT JOIN run_details ON id=run_id ORDER BY id DESC LIMIT 50",
+    )
+    .fetch_all(&mut db)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(History {
+                run_id: row.try_get("id")?,
+                total: row.try_get("total")?,
+                passed: row.try_get("passed")?,
+                created_at: row.try_get("created_at")?,
+                target_p95_us: row.try_get("target_p95_us")?,
+                version: row
+                    .try_get::<Option<String>, _>("version")?
+                    .map(|s| serde_json::from_str(&s))
+                    .transpose()?,
+            })
+        })
+        .collect()
+}
+
+pub async fn junit(path: &Path, summary: &Summary) -> Result<String> {
+    let mut db = open(path).await?;
+    let ids: String = sqlx::query_scalar("SELECT case_ids FROM run_details WHERE run_id=?")
+        .bind(summary.run_id)
+        .fetch_optional(&mut db)
+        .await?
+        .context("JUnit requires a new verification with case IDs")?;
+    let failed: Vec<String> =
+        sqlx::query_scalar("SELECT case_id FROM failures WHERE run_id=? ORDER BY case_id")
+            .bind(summary.run_id)
+            .fetch_all(&mut db)
+            .await?;
+    Ok(crate::report::junit(
+        summary,
+        &serde_json::from_str::<Vec<String>>(&ids)?,
+        &failed,
+    ))
 }
 
 pub async fn latest(path: &Path) -> Result<Summary> {
@@ -103,7 +198,7 @@ pub(crate) async fn latest_optional(path: &Path) -> Result<Option<Summary>> {
 async fn find_summary(path: &Path, run_id: Option<i64>) -> Result<Option<Summary>> {
     let mut db = open(path).await?;
     let Some(row) = sqlx::query(
-        "SELECT id, total, passed FROM runs WHERE id = COALESCE(?, (SELECT max(id) FROM runs))",
+        "SELECT id, total, passed, created_at, report FROM runs LEFT JOIN run_details ON id=run_id WHERE id = COALESCE(?, (SELECT max(id) FROM runs))",
     )
     .bind(run_id)
     .fetch_optional(&mut db)
@@ -126,12 +221,20 @@ async fn find_summary(path: &Path, run_id: Option<i64>) -> Result<Option<Summary
         ))
     })
     .collect::<Result<_>>()?;
-    Ok(Some(summary(
-        run,
-        row.try_get::<i64, _>("total")? as usize,
-        row.try_get::<i64, _>("passed")? as usize,
+    let total = row.try_get::<i64, _>("total")? as usize;
+    let passed = row.try_get::<i64, _>("passed")? as usize;
+    Ok(Some(Summary {
+        run_id: run,
+        total,
+        passed,
         groups,
-    )))
+        parity_percent: 100.0 * passed as f64 / total as f64,
+        created_at: row.try_get("created_at")?,
+        readiness: row
+            .try_get::<Option<String>, _>("report")?
+            .map(|s| serde_json::from_str(&s))
+            .transpose()?,
+    }))
 }
 
 pub async fn representative(path: &Path, fingerprint: &str) -> Result<Failure> {
@@ -178,14 +281,4 @@ async fn read_failure(
         format!("{selector} not found in {run}")
     })?;
     Ok(serde_json::from_str(&payload)?)
-}
-
-fn summary(run_id: i64, total: usize, passed: usize, groups: BTreeMap<String, usize>) -> Summary {
-    Summary {
-        run_id,
-        total,
-        passed,
-        parity_percent: 100.0 * passed as f64 / total as f64,
-        groups,
-    }
 }

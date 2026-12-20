@@ -1,8 +1,14 @@
 pub mod compare;
 pub mod config;
+pub mod data;
+pub mod demo;
 pub mod engine;
+pub mod extras;
 pub mod mcp;
+pub mod redact;
 pub mod replay;
+pub mod report;
+pub mod shadow;
 pub mod storage;
 pub mod ui;
 pub mod workflow;

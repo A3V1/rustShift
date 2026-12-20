@@ -22,6 +22,7 @@ struct Workspace {
     config: Config,
     path: PathBuf,
     action: Mutex<()>,
+    progress: std::sync::Mutex<Option<Arc<workflow::Progress>>>,
 }
 
 pub async fn serve(config: Config, path: PathBuf, port: u16) -> Result<()> {
@@ -33,6 +34,7 @@ pub async fn serve(config: Config, path: PathBuf, port: u16) -> Result<()> {
         config,
         path,
         action: Mutex::default(),
+        progress: Default::default(),
     });
     let app = Router::new()
         .route("/", get(|| async { Html(include_str!("ui/index.html")) }))
@@ -55,6 +57,9 @@ pub async fn serve(config: Config, path: PathBuf, port: u16) -> Result<()> {
             }),
         )
         .route("/api/project", get(project))
+        .route("/api/progress", get(progress))
+        .route("/api/cancel", post(cancel))
+        .route("/api/report/{id}", get(export))
         .route(
             "/api/action",
             post(action).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
@@ -108,17 +113,25 @@ struct Project<'a> {
     corpus_error: Option<String>,
     baseline_ready: bool,
     latest: Option<storage::Summary>,
+    history: Vec<storage::History>,
+    stale: bool,
 }
 
 async fn project(State(state): State<Arc<Workspace>>) -> Result<Json<Value>, ApiError> {
     let config = &state.config;
-    let (cases, corpus_error, baseline_ready) = match config::corpus(&config.corpus) {
-        Ok(cases) => {
-            let ready = engine::matching_baseline(&config.baseline, &cases).is_ok();
-            (Some(cases.len()), None, ready)
-        }
-        Err(error) => (None, Some(format!("{error:#}")), false),
+    let (cases, corpus_error, version) = match crate::data::Corpus::open(config) {
+        Ok(corpus) => (
+            Some(corpus.count),
+            None,
+            corpus.paired(config).ok().map(|s| s.version),
+        ),
+        Err(error) => (None, Some(format!("{error:#}")), None),
     };
+    let baseline_ready = version.is_some();
+    let last = storage::latest_optional(&config.database).await?;
+    let stale = last.as_ref().is_some_and(|s| {
+        !baseline_ready || s.readiness.as_ref().map(|r| &r.version) != version.as_ref()
+    });
     json_response(Project {
         source: &config.source,
         target: &config.target,
@@ -127,7 +140,9 @@ async fn project(State(state): State<Arc<Workspace>>) -> Result<Json<Value>, Api
         cases,
         corpus_error,
         baseline_ready,
-        latest: storage::latest_optional(&config.database).await?,
+        latest: last.filter(|_| !stale),
+        stale,
+        history: storage::history(&config.database).await?,
     })
 }
 
@@ -144,6 +159,9 @@ enum Action {
     },
     Baseline,
     Verify,
+    Report {
+        run_id: i64,
+    },
     Inspect {
         run_id: i64,
         fingerprint: String,
@@ -173,14 +191,28 @@ async fn action(
             source,
             target,
             request,
-        } => json_response(compare_request(source, target, request).await?),
+        } => json_response(compare_request(config, source, target, request).await?),
         Action::Upload { corpus } => {
             let cases = config::parse_corpus(&corpus)?;
             config::write_json_lines(&config.corpus, &cases)?;
             Ok(Json(json!({ "cases": cases.len() })))
         }
         Action::Baseline => Ok(Json(json!({ "cases": workflow::baseline(config).await? }))),
-        Action::Verify => json_response(workflow::verify(config).await?),
+        Action::Report { run_id } => {
+            json_response(storage::run_summary(&config.database, Some(run_id)).await?)
+        }
+        Action::Verify => {
+            let progress = Arc::new(workflow::Progress::default());
+            *state.progress.lock().unwrap() = Some(progress.clone());
+            struct Clear<'a>(&'a Workspace);
+            impl Drop for Clear<'_> {
+                fn drop(&mut self) {
+                    *self.0.progress.lock().unwrap() = None;
+                }
+            }
+            let _clear = Clear(&state);
+            json_response(workflow::verify_with_progress(config, &progress).await?)
+        }
         Action::Inspect {
             run_id,
             fingerprint,
@@ -198,18 +230,22 @@ async fn action(
     }
 }
 
-async fn compare_request(source: String, target: String, request: Case) -> Result<Value> {
+async fn compare_request(
+    config: &Config,
+    source: String,
+    target: String,
+    request: Case,
+) -> Result<Value> {
     config::validate_origin(&source).context("invalid source URL")?;
     config::validate_origin(&target).context("invalid target URL")?;
     request.validate().context("invalid request")?;
-    let config = Config::default();
-    let client = engine::client(&config)?;
+    let client = engine::client(config)?;
     let (source, target) = tokio::join!(
         engine::capture(&client, &source, &request, config.max_body_bytes),
         engine::capture(&client, &target, &request, config.max_body_bytes),
     );
     let differences = match (&source, &target) {
-        (Ok(source), Ok(target)) => compare(source, target, &config),
+        (Ok(source), Ok(target)) => compare(source, target, config),
         _ => Vec::new(),
     };
     let response = |capture: Result<Capture, RequestError>| match capture {
@@ -248,4 +284,35 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         (self.0, Json(json!({ "error": self.1 }))).into_response()
     }
+}
+
+async fn progress(State(state): State<Arc<Workspace>>) -> Json<Value> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let guard = state.progress.lock().unwrap();
+    Json(guard.as_ref().map_or(
+        Value::Null,
+        |p| json!({"completed":p.completed.load(Relaxed),"total":p.total.load(Relaxed)}),
+    ))
+}
+
+async fn cancel(State(state): State<Arc<Workspace>>, Json(_): Json<Value>) -> Json<Value> {
+    let guard = state.progress.lock().unwrap();
+    if let Some(p) = guard.as_ref() {
+        p.cancelled.notify_one();
+    }
+    Json(json!({"requested":guard.is_some()}))
+}
+
+async fn export(
+    State(state): State<Arc<Workspace>>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Result<impl IntoResponse, ApiError> {
+    let s = storage::run_summary(&state.config.database, Some(id)).await?;
+    Ok((
+        [(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=rustshift.html",
+        )],
+        Html(crate::report::html(&s)),
+    ))
 }

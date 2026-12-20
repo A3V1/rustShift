@@ -2,6 +2,9 @@
 name = "rustshift"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/A3V1/rustShift"
+include = ["src/**", "migrations/**", "examples/rust-api/main.rs", "examples/calculator-api/main.rs", "examples/transport.rs", "benches/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
 description = "Behavioral verification for HTTP API migrations"
 
 [dependencies]
@@ -20,6 +23,8 @@ tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 rmcp = { version = "3.4", features = ["transport-io"] }
 serde-saphyr = { version = "3.0.0", default-features = false, features = ["deserialize", "serialize"] }
+bigdecimal = "0.4"
+url = "2"
 
 [[example]]
 name = "rust-api"
@@ -29,6 +34,7 @@ path = "examples/rust-api/main.rs"
 chrono = "0.4"
 uuid = { version = "1", features = ["v4", "serde"] }
 criterion = "0.5"
+proptest = "1"
 
 [[bench]]
 name = "comparison"

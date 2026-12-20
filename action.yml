@@ -1,0 +1,33 @@
+name: RustShift API parity
+description: Verify a candidate API against a reviewed RustShift baseline
+inputs:
+  config:
+    description: Path to the RustShift YAML or JSON workspace
+    required: false
+    default: rustshift.yaml
+  report:
+    description: Output path for a JUnit report
+    default: rustshift-junit.xml
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Build RustShift
+      shell: bash
+      run: cargo build --release --locked --bin rustshift --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --target-dir "$RUNNER_TEMP/rustshift"
+    - name: Verify and export JUnit
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        REPORT: ${{ inputs.report }}
+      run: |
+        set -eu
+        cli="$RUNNER_TEMP/rustshift/release/rustshift"
+        code=0
+        "$cli" --config "$CONFIG" verify > "$RUNNER_TEMP/rustshift-result.json" || code=$?
+        cat "$RUNNER_TEMP/rustshift-result.json"
+        if [ "$code" -le 1 ]; then
+          run=$(python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])' < "$RUNNER_TEMP/rustshift-result.json")
+          "$cli" --config "$CONFIG" report --run-id "$run" --format junit > "$REPORT"
+        fi
+        exit "$code"

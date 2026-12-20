@@ -156,6 +156,7 @@ rustshift --config projects/my-api/rustshift.yaml verify
 | --- | --- | --- |
 | `source` | `http://127.0.0.1:8000` | Origin of the source service. Use an HTTP(S) scheme, hostname, and port here. Put route paths in the corpus. |
 | `target` | `http://127.0.0.1:3000` | Origin of the replacement service. |
+| `config_version` | `1` | Existing files without a version use version 1. Unsupported versions fail before sending requests. |
 | `corpus` | `corpus.jsonl` | Request cases. |
 | `baseline` | `baseline.jsonl` | Source responses and their corresponding requests. |
 | `database` | `rustshift.sqlite` | Verification history and saved failures. |
@@ -172,7 +173,7 @@ For a stateful migration, initialize both services with equivalent test fixtures
 
 ### Apply the workflow to a real API
 
-To try a different pair in the browser, click **Compare one request**. Put the source and target origins in their URL fields, then enter the method and route, such as `GET /items/42`. Under **Request options**, you can provide a JSON object of request headers and a body. The two services must be reachable from the machine running RustShift. This quick check displays both responses and uses the default comparison rules. Use the steps below when you want a saved baseline and run history for that migration.
+To try a different pair in the browser, click **Compare one request**. Put the source and target origins in their URL fields, then enter the method and route, such as `GET /items/42`. Under **Request options**, you can provide a JSON object of request headers and a body. The two services must be reachable from the machine running RustShift. This quick check displays both responses and uses the workspace comparison rules, timeout and body size limit. Use the steps below when you want a saved baseline and run history for that migration.
 
 1. **Choose the pair of deployments.** Use a current implementation as the source and the candidate as the target. Give both versions the same test data. For example, seed the same inventory records in both before testing an inventory API. This makes it possible to isolate code differences from differences in data.
 2. **Create a separate project directory.** Run `New-Item -ItemType Directory -Force .\target\inventory-check` in PowerShell. Save the YAML below as `target/inventory-check/rustshift.yaml` and replace the example origins with yours. The new directory gives this migration its own artifacts.
@@ -228,13 +229,13 @@ json_number_tolerances:
 
 Each slash moves one level through a JSON response. For example, `/items/0/price` selects the price of the first item. The request-ID rule is useful when each service generates its own identifier. The price rule allows an absolute difference of up to 0.01 when both values are numeric. Keep these rules specific so you still see meaningful changes in nearby fields. Choose `json_comparison: exact` for byte-for-byte JSON checks and leave both pointer rules empty. Restart the browser workspace after editing the config.
 
-For server-sent events (SSE), RustShift compares decoded events in order, including names, IDs, data, and observed retry values. Use streams that complete within the configured timeout and body limit. The runner bounds in-flight requests and individual response bodies. It holds the corpus and captures in memory, so total memory also depends on corpus size.
+For server-sent events (SSE), RustShift compares decoded events in order, including names, IDs, data, and observed retry values. Use streams that complete within the configured timeout and body limit. The runner bounds in-flight requests and individual response bodies. It streams the files and retains IDs, timing samples and summary metrics. Pending responses are bounded by concurrency. Failed captures use temporary disk space until the run commits.
 
 When the final response gives too little detail, instrument both services at the same points. Set `checkpoint_header: x-checkpoints` and have each service emit one JSON array of `[name, value]` pairs in that response header. For example, `[["validated",true],["rounds",2]]` records the validation outcome and selected round count. The report shows the first differing checkpoint or identifies a missing or malformed trace. Use that location to narrow down which part of the port to read first.
 
 ## Inspect and reproduce a regression
 
-The browser workspace shows the latest verification and groups similar mismatches by fingerprint. Select a group to inspect its representative request, recorded differences, and saved responses. **Reproduce request** sends that saved request to the current target.
+The workspace groups mismatches by fingerprint. It marks the latest verification as stale if the files or settings have changed. See [migration readiness](migration-tools.md#review-a-run) for history, comparisons and exports. Select a group to inspect its representative request, recorded differences, and saved responses. **Reproduce request** sends that saved request to the current target.
 
 In the CLI, `report`, `mismatches`, `inspect`, and `reproduce` default to the latest run. Save the `run_id` from `verify` if you want to return to an older failure. Replace `1` and `case-42` with your run and case IDs.
 
@@ -276,7 +277,7 @@ Remove-Item Env:RUSTSHIFT_DEMO_BUG
 rustshift benchmark --repeats 3 --require-parity
 ```
 
-Benchmarks replay the same corpus against both services sequentially and alternate the service order between repeats. The JSON report includes requests per second, full-response latency, time to first response-body byte, time to the first complete SSE event when applicable, and error counts. Each timing summary includes the arithmetic mean and p50, p95 and p99 in microseconds. Request timings start just before sending the request. Throughput uses elapsed wall time for the whole batch.
+Benchmarks replay the same corpus against both services sequentially and alternate the service order between repeats. The JSON report includes requests per second, full-response latency, time to first response-body byte, time to the first complete SSE event when applicable, and error counts. Each timing summary includes the arithmetic mean and p50, p95 and p99 in microseconds. Request timings start just before sending the request. Throughput includes streaming the validated rows and comparing responses. Per-request latency ends after the HTTP body arrives. Results from the older batch runner have a different measurement boundary.
 
 1. **Get a passing verification first.** The two variants should do equivalent work before you compare timings.
 2. **Run a small benchmark in the UI.** Leave both APIs running, set **Repeats** to 1, and click **Run benchmark**. Expect one row per API. In the CLI example above, three repeats produce six rows.
@@ -369,8 +370,8 @@ Open the files in order and follow `GET /digest?rounds=0`. This example path ret
 | 1. Learn what Cargo builds | [`Cargo.toml`](../Cargo.toml) declares the package, dependencies, and named examples. [`src/main.rs`](../src/main.rs) is the CLI binary entry point. [`src/lib.rs`](../src/lib.rs) declares the modules that hold the shared engine. The `rust-api` example has its own `main`, so it runs as a separate executable. |
 | 2. Follow the CLI command | Find `Command::Verify` in [`src/main.rs`](../src/main.rs). An `enum` lists the command variants. Clap parses command-line text into one of those variants, and Rust's `match` selects the corresponding behavior. The browser uses the same verifier from [`src/ui.rs`](../src/ui.rs). |
 | 3. Load the request | In [`src/config.rs`](../src/config.rs), `Config` describes the project settings and `Case` describes one request. A `struct` groups related fields with types. Serde turns YAML or JSON text into these Rust types. A field like `Option<String>` represents either a value or an absent setting. |
-| 4. Start the verification | Find `verify` in [`src/workflow.rs`](../src/workflow.rs). It loads the corpus and the saved source responses, checks that the requests match, then collects target responses. Functions returning `Result<T, E>` can return a value or an error. The `?` operator returns the error to the caller so the CLI can explain failures such as an unreadable baseline. |
-| 5. Send the HTTP request | In [`src/engine.rs`](../src/engine.rs), `collect` runs the request futures with bounded concurrency. `async` functions can yield while waiting for I/O, and `.await` waits for an asynchronous result. Tokio drives those waits and Reqwest sends the requests. Passing `&Config` and `&Case` borrows the existing values for reading. |
+| 4. Start the verification | Find `verify` in [`src/workflow.rs`](../src/workflow.rs). It loads the corpus and the saved source responses, checks that the requests match, then streams target responses into the comparison and reporting stages. Functions returning `Result<T, E>` can return a value or an error. The `?` operator returns the error to the caller so the CLI can explain failures such as an unreadable baseline. |
+| 5. Send the HTTP request | In [`src/workflow.rs`](../src/workflow.rs), `buffer_unordered` limits concurrent calls to [`capture`](../src/engine.rs). Each result travels with its own baseline row. `async` functions can yield while waiting for I/O, and `.await` waits for an asynchronous result. Tokio drives those waits and Reqwest sends the requests. Passing `&Config` and `&Case` borrows the existing values for reading. |
 | 6. Read the Axum handler | In [`examples/rust-api/main.rs`](../examples/rust-api/main.rs), find the `digest` handler and the `/digest` route. `Query<Input>` extracts the query parameters. `rounds=0` fails the range check, and the handler constructs an HTTP 400 JSON response. The `let Some(count) = ... else` block separates the validated case from the early error response. |
 | 7. Compare and save | [`src/compare.rs`](../src/compare.rs) compares status, headers, and bodies. A `trait` defines a shared interface for parts of the comparison. [`src/storage.rs`](../src/storage.rs) writes the run and any failure details together in a SQLite transaction, so a completed run and its evidence are saved as a unit. |
 
@@ -404,5 +405,6 @@ Open the test in [`src/compare.rs`](../src/compare.rs) and read its expected and
 | CLI and browser workspace | [CLI entry point](../src/main.rs), [Axum workspace](../src/ui.rs), [HTML, CSS, and JavaScript](../src/ui/) |
 | Verification and HTTP | [Workflow](../src/workflow.rs), [Tokio and Reqwest runner](../src/engine.rs), [JSON and SSE comparison](../src/compare.rs) |
 | Configuration and storage | [YAML, JSON, and corpus validation](../src/config.rs), [SQLite run history](../src/storage.rs) |
+| Migration readiness | [Streaming inputs](../src/data.rs), [reporting](../src/report.rs), [redaction](../src/redact.rs), [shadow proxy](../src/shadow.rs), [imports and scenarios](../src/extras.rs) |
 | Integrations | [Upstream replay](../src/replay.rs), [MCP server](../src/mcp.rs), [Python generators](../tools/corpus_generator/) |
 | Tests and experiments | [Browser-workspace integration test](../tests/ui.py), [CLI smoke test](../tests/smoke.py), [Calculator evaluation](../tests/calculator.py), [Criterion benchmark](../benches/comparison.rs), [CI workflow](../.github/workflows/ci.yml) |

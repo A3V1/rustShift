@@ -235,15 +235,35 @@ async fn dispatch(state: Replay, request: Request) -> Result<Response> {
 }
 
 async fn save(db: &SqlitePool, key: &str, recorded: &Recorded) -> Result<()> {
+    let mut headers = recorded.headers.clone();
+    for (name, value) in &mut headers {
+        if crate::redact::sensitive(name) {
+            *value = crate::redact::mask(value).into_bytes();
+        }
+    }
+    // Keep original chunk boundaries for unchanged recordings.
+    let replacement = crate::redact::json(&recorded.chunks.concat()).map(|json| vec![json]);
+    let chunks = replacement.as_deref().unwrap_or(&recorded.chunks);
+    #[derive(Serialize)]
+    struct Saved<'a> {
+        status: u16,
+        headers: Vec<(String, Vec<u8>)>,
+        chunks: &'a [Vec<u8>],
+    }
+    let saved = Saved {
+        status: recorded.status,
+        headers,
+        chunks,
+    };
     sqlx::query("INSERT INTO cassette(key, response) VALUES (?, ?) ON CONFLICT(key) DO NOTHING")
         .bind(key)
-        .bind(serde_json::to_string(recorded)?)
+        .bind(serde_json::to_string(&saved)?)
         .execute(db)
         .await?;
     Ok(())
 }
 
-fn forward_header(headers: &HeaderMap, name: &str) -> bool {
+pub(crate) fn forward_header(headers: &HeaderMap, name: &str) -> bool {
     !matches!(
         name,
         "host"

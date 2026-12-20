@@ -18,6 +18,7 @@ pub enum JsonComparison {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub config_version: u16,
     pub source: String,
     pub target: String,
     pub corpus: PathBuf,
@@ -37,6 +38,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            config_version: 1,
             source: "http://127.0.0.1:8000".into(),
             target: "http://127.0.0.1:3000".into(),
             corpus: "corpus.jsonl".into(),
@@ -74,10 +76,26 @@ impl Config {
         } else {
             serde_json::from_reader(file).with_context(|| format!("parsing {}", path.display()))?
         };
+        if config.config_version != 1 {
+            bail!(
+                "unsupported config_version {} (expected 1)",
+                config.config_version
+            );
+        }
         let dir = path.parent().unwrap_or(Path::new("."));
         config.corpus = dir.join(&config.corpus);
         config.baseline = dir.join(&config.baseline);
         config.database = dir.join(&config.database);
+        let mut artifacts = HashSet::new();
+        for artifact in [path, &config.corpus, &config.baseline, &config.database] {
+            if !artifacts.insert(
+                artifact
+                    .canonicalize()
+                    .unwrap_or_else(|_| artifact.to_path_buf()),
+            ) {
+                bail!("configuration, corpus, baseline and database must use different paths");
+            }
+        }
         if config.concurrency == 0 || config.timeout_ms == 0 || config.max_body_bytes == 0 {
             bail!("concurrency, timeout_ms and max_body_bytes must be positive");
         }
@@ -153,10 +171,14 @@ pub struct Case {
 impl Case {
     pub fn validate(&self) -> Result<()> {
         if self.id.is_empty()
+            || self.id.chars().any(char::is_control)
             || !self.path.starts_with('/')
             || self.path.starts_with("//")
             || self.path.contains(['#', '\\'])
-            || self.path.chars().any(char::is_whitespace)
+            || self
+                .path
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control())
         {
             bail!("invalid id or origin-relative path in case {}", self.id);
         }
@@ -189,44 +211,59 @@ impl Case {
 
 pub fn json_lines<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Vec<T>> {
     let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    read_json_lines(std::io::BufReader::new(file), &path.display().to_string())
+    read_json_lines(std::io::BufReader::new(file), path.display().to_string()).collect()
 }
 
-fn read_json_lines<T: serde::de::DeserializeOwned>(
+pub(crate) fn read_json_lines<T: serde::de::DeserializeOwned>(
     reader: impl BufRead,
-    name: &str,
-) -> Result<Vec<T>> {
+    name: String,
+) -> impl Iterator<Item = Result<T>> {
     reader
         .lines()
         .enumerate()
-        .filter_map(|(i, line)| match line {
+        .filter_map(move |(i, line)| match line {
             Ok(line) if line.trim().is_empty() => None,
             line => Some(
                 (|| -> Result<T> { Ok(serde_json::from_str(&line?)?) })()
                     .with_context(|| format!("{name} line {}", i + 1)),
             ),
         })
-        .collect()
 }
 
 pub fn write_json_lines<T: Serialize>(path: &Path, rows: &[T]) -> Result<()> {
-    let parent = path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-    {
-        let mut writer = std::io::BufWriter::new(temp.as_file_mut());
-        for row in rows {
-            serde_json::to_writer(&mut writer, row)?;
-            writer.write_all(b"\n")?;
-        }
-        writer.flush()?;
+    let mut writer = AtomicLines::new(path)?;
+    for row in rows {
+        writer.push(row)?;
     }
-    temp.as_file().sync_all()?;
-    temp.persist(path)
-        .with_context(|| format!("replacing {}", path.display()))?;
-    Ok(())
+    writer.commit(path)
+}
+
+pub(crate) struct AtomicLines(std::io::BufWriter<tempfile::NamedTempFile>);
+
+impl AtomicLines {
+    pub fn new(path: &Path) -> Result<Self> {
+        let parent = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        Ok(Self(std::io::BufWriter::new(
+            tempfile::NamedTempFile::new_in(parent)?,
+        )))
+    }
+
+    pub fn push(&mut self, row: &impl Serialize) -> Result<()> {
+        serde_json::to_writer(&mut self.0, row)?;
+        self.0.write_all(b"\n")?;
+        Ok(())
+    }
+
+    pub fn commit(self, path: &Path) -> Result<()> {
+        let temp = self.0.into_inner()?;
+        temp.as_file().sync_all()?;
+        temp.persist(path)
+            .with_context(|| format!("replacing {}", path.display()))?;
+        Ok(())
+    }
 }
 
 pub fn corpus(path: &Path) -> Result<Vec<Case>> {
@@ -234,7 +271,9 @@ pub fn corpus(path: &Path) -> Result<Vec<Case>> {
 }
 
 pub(crate) fn parse_corpus(data: &str) -> Result<Vec<Case>> {
-    validate_corpus(read_json_lines(data.as_bytes(), "uploaded corpus")?)
+    validate_corpus(
+        read_json_lines(data.as_bytes(), "uploaded corpus".into()).collect::<Result<_>>()?,
+    )
 }
 
 fn validate_corpus(cases: Vec<Case>) -> Result<Vec<Case>> {

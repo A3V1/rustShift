@@ -14,9 +14,16 @@ from report import OUTPUT, render
 
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parents[1] / "target/release" / ("rustshift.exe" if os.name == "nt" else "rustshift")
-CYCLES = 30
-REPEATS = 3
-LEVELS = (1, 8)
+CYCLES = int(os.getenv("RUSTSHIFT_CYCLES", "30"))
+REPEATS = int(os.getenv("RUSTSHIFT_REPEATS", "3"))
+SIZE = int(os.getenv("NB_SITE_COUNT", "6"))
+if min(CYCLES, REPEATS) < 1 or not 6 <= SIZE <= 100000:
+    raise ValueError("Invalid benchmark dimensions")
+LEVELS = tuple(int(v) for v in os.getenv("RUSTSHIFT_LEVELS", "1,8").split(","))
+if min(LEVELS) < 1 or len(LEVELS) != len(set(LEVELS)):
+    raise ValueError("Concurrency levels must be distinct positive integers")
+if SIZE != 6:
+    OUTPUT = OUTPUT.with_name(f"benchmark-{SIZE}.json")
 
 # One idle shell per container. Read Linux cgroup v2 counters on demand without
 # starting another Docker CLI process for each sample.
@@ -127,11 +134,12 @@ def benchmark(compose, env):
         config.write_text(json.dumps(source))
         cli = [CLI, "--config", config]
         sp.run([*cli, "baseline"], check=True)
-        for line in (tmp / "baseline.jsonl").read_text().splitlines():
-            row = json.loads(line)
-            expected = 404 if row["case"]["id"].endswith("-site-missing") else 200
-            if row["response"]["status"] != expected:
-                raise RuntimeError(f"Unexpected source response for {row['case']['id']}")
+        with (tmp / "baseline.jsonl").open(encoding="utf-8") as baseline:
+            for line in baseline:
+                row = json.loads(line)
+                expected = 404 if row["case"]["id"].endswith("-site-missing") else 200
+                if row["response"]["status"] != expected:
+                    raise RuntimeError(f"Unexpected source response for {row['case']['id']}")
         sp.run([*cli, "verify"], check=True)
         observers = {}
         for name in ("source", "target", "db"):
@@ -151,7 +159,7 @@ def benchmark(compose, env):
                     row.update(repeat=repeat, concurrency=level)
                     rows.append(row)
                     print(f"{level=} {repeat=} {service}: {row['requests_per_second']:.1f} req/s", flush=True)
-        result = dict(corpus_sha256=hashlib.sha256(corpus.encode()).hexdigest(),
+        result = dict(site_count=SIZE, corpus_sha256=hashlib.sha256(corpus.encode()).hexdigest(),
                       cycles=CYCLES, repeats=REPEATS, medians=summary(rows), runs=rows)
         OUTPUT.write_text(json.dumps(result, indent=2) + "\n")
         render(OUTPUT)

@@ -71,7 +71,7 @@ th:first-child{text-align:left}thead{color:#405372;background:#f6f8fc}footer{fon
     html += f"""<p>All {total:,} timed responses matched, including expected 404s.
     Tables show medians across {int(data["repeats"])} batches per API at each concurrency.</p>
     {sections}</main><footer><p>Each API had one CPU and 1 GiB. The same 18 read-only cases
-    ran against six sites. NetBox runs the full application. The Rust port implements the sites
+    ran against {int(data.get("site_count", 6)):,} sites. NetBox runs the full application. The Rust port implements the sites
     list and detail routes and builds responses in PostgreSQL. These results describe this workload only.</p>
     <p>CPU times are milliseconds per request. API CPU % is relative to one core.
     DB measures PostgreSQL separately. Peak MiB measures sampled anonymous API memory.

@@ -2,6 +2,8 @@
 
 These walkthroughs answer two questions. First, do the same requests produce matching behavior in the two services? Second, how do latency, throughput, CPU time, and memory compare on the tested workload? The correctness check comes first because a fast error response can otherwise make the target appear faster.
 
+For a database-backed example, see how the [NetBox migration](netbox-case-study.md#extended-experiment) caught four deliberate regressions and compare the [two services on 10,000 sites](netbox-benchmark.md#larger-inventory). To measure the cost of running RustShift itself, see the [10,000 and 100,000 request tests](migration-tools.md#local-scale-results).
+
 ## Before running an experiment
 
 1. **Open a terminal in the RustShift repository root.** It contains `Cargo.toml` and `README.md`. Relative paths in the commands start from there.

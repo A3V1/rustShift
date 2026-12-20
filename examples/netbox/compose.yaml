@@ -27,6 +27,7 @@ services:
       NB_REDIS_PASSWORD: ${NB_REDIS_PASSWORD:?}
       NB_READER_PASSWORD: ${NB_READER_PASSWORD:?}
       NB_CONTAINER: "1"
+      NB_SITE_COUNT: ${NB_SITE_COUNT:-6}
       PYTHONPATH: /demo
       NETBOX_CONFIGURATION: demo_config
     volumes:

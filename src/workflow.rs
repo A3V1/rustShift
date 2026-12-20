@@ -1,26 +1,52 @@
 use crate::{
     compare::{compare, fingerprint, Difference},
-    config::{corpus, write_json_lines, Config},
+    config::{read_json_lines, AtomicLines, Config},
+    data::{Corpus, Suite},
     engine::{self, Baseline, Capture, RequestError},
+    redact,
+    report::Metrics,
     storage::{self, Failure, Summary},
 };
 use anyhow::{Context, Result};
+use futures_util::{stream, StreamExt};
 use serde::Serialize;
-use std::time::Instant;
+use std::{
+    io::{BufReader, BufWriter, Seek, Write},
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Instant,
+};
+
+#[derive(Default)]
+pub struct Progress {
+    pub completed: AtomicUsize,
+    pub total: AtomicUsize,
+    pub cancelled: tokio::sync::Notify,
+}
 
 pub async fn baseline(config: &Config) -> Result<usize> {
-    let cases = corpus(&config.corpus)?;
-    let responses = engine::collect(config, &config.source, &cases).await?;
-    let records: Vec<_> = cases
-        .into_iter()
-        .zip(responses)
-        .map(|(case, response)| {
-            let response = response.with_context(|| format!("baseline case {}", case.id))?;
-            Ok(Baseline { case, response })
+    let mut cases = Corpus::open(config)?;
+    let client = engine::client(config)?;
+    let count = cases.count;
+    let mut output = AtomicLines::new(&config.baseline)?;
+    // Preserve corpus order on disk and never replace a good baseline on error.
+    let mut responses = stream::iter(cases.cases()?)
+        .map(|case| async {
+            let case = case?;
+            let response = engine::capture(&client, &config.source, &case, config.max_body_bytes)
+                .await
+                .with_context(|| format!("baseline case {}", case.id))?;
+            Ok::<_, anyhow::Error>(Baseline {
+                source: Some(config.source.clone()),
+                case: redact::request(&case),
+                response,
+            })
         })
-        .collect::<Result<_>>()?;
-    write_json_lines(&config.baseline, &records)?;
-    Ok(records.len())
+        .buffered(config.concurrency);
+    while let Some(row) = responses.next().await {
+        output.push(&row?)?;
+    }
+    output.commit(&config.baseline)?;
+    Ok(count)
 }
 
 fn differences(
@@ -35,23 +61,69 @@ fn differences(
 }
 
 pub async fn verify(config: &Config) -> Result<Summary> {
-    let cases = corpus(&config.corpus)?;
-    let baseline = engine::matching_baseline(&config.baseline, &cases)?;
-    let responses = engine::collect(config, &config.target, &cases).await?;
-    let failures: Vec<_> = baseline
-        .into_iter()
-        .zip(responses)
-        .filter_map(|(baseline, response)| {
-            let differences = differences(config, &baseline, &response);
-            (!differences.is_empty()).then(|| Failure {
-                fingerprint: fingerprint(&baseline.case, &differences),
-                baseline,
-                actual: response.ok(),
-                differences,
+    verify_with_progress(config, &Progress::default()).await
+}
+
+pub async fn verify_with_progress(config: &Config, progress: &Progress) -> Result<Summary> {
+    let mut suite = Suite::open(config)?;
+    progress.total.store(suite.count, Ordering::Relaxed);
+    let client = engine::client(config)?;
+    let mut ids = Vec::with_capacity(suite.count);
+    let mut metrics = Metrics::default();
+    // Spool large failures without holding the history database's write lock during HTTP.
+    let mut spool = BufWriter::new(tempfile::tempfile()?);
+    {
+        let client = &client;
+        let mut responses = stream::iter(suite.rows()?.enumerate())
+            .map(|(index, row)| async move {
+                let (case, base) = row?;
+                let response =
+                    engine::capture(client, &config.target, &case, config.max_body_bytes).await;
+                Ok::<_, anyhow::Error>((index, base, response))
             })
-        })
-        .collect();
-    storage::store(&config.database, cases.len(), &failures).await
+            .buffer_unordered(config.concurrency);
+        loop {
+            let row = tokio::select! {
+                _ = progress.cancelled.notified() => anyhow::bail!("Verification cancelled. No run was saved."),
+                row = responses.next() => row,
+            };
+            let Some(row) = row else {
+                break;
+            };
+            let (index, baseline, response) = row?;
+            ids.push((index, baseline.case.id.clone()));
+            let differences = differences(config, &baseline, &response);
+            metrics.add(
+                &baseline.case,
+                &baseline.response,
+                response.as_ref().ok(),
+                differences.is_empty(),
+            );
+            if !differences.is_empty() {
+                let failure = Failure {
+                    fingerprint: fingerprint(&baseline.case, &differences),
+                    baseline,
+                    actual: response.ok(),
+                    differences,
+                };
+                metrics.label(&failure);
+                serde_json::to_writer(&mut spool, &failure)?;
+                spool.write_all(b"\n")?;
+            }
+            progress.completed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    ids.sort_unstable_by_key(|v| v.0);
+    let ids: Vec<_> = ids.into_iter().map(|(_, id)| id).collect();
+    let mut file = spool.into_inner()?;
+    file.rewind()?;
+    storage::store(
+        &config.database,
+        &ids,
+        read_json_lines(BufReader::new(file), "failures".into()),
+        metrics.finish(suite.version),
+    )
+    .await
 }
 
 #[derive(Serialize)]
@@ -66,10 +138,19 @@ pub async fn reproduce(config: &Config, id: &str) -> Result<Reproduction> {
 }
 
 pub async fn reproduce_failure(config: &Config, recorded: Failure) -> Result<Reproduction> {
+    let saved = &recorded.baseline.case;
+    let mut request = saved.clone();
+    if serde_json::to_string(saved)?.contains("[redacted:") {
+        request = Corpus::open(config)?
+            .cases()?
+            .filter_map(Result::ok)
+            .find(|c| redact::request(c) == *saved)
+            .context("Replay requires the matching original corpus for redacted fields")?;
+    }
     let response = engine::capture(
         &engine::client(config)?,
         &config.target,
-        &recorded.baseline.case,
+        &request,
         config.max_body_bytes,
     )
     .await;
@@ -130,8 +211,7 @@ pub async fn benchmark(
     repeats: usize,
     only: Option<&str>,
 ) -> Result<Vec<Benchmark>> {
-    let cases = corpus(&config.corpus)?;
-    let baseline = engine::matching_baseline(&config.baseline, &cases)?;
+    let mut suite = Suite::open(config)?;
     let mut results = Vec::new();
     for repeat in 1..=repeats {
         let mut services = [("source", &config.source), ("target", &config.target)];
@@ -139,41 +219,49 @@ pub async fn benchmark(
             services.reverse();
         }
         for (service, origin) in services {
-            if only.is_some_and(|requested| requested != service) {
+            if only.is_some_and(|s| s != service) {
                 continue;
             }
+            let client = engine::client(config)?;
+            let requests = suite.count;
+            let mut elapsed_us = Vec::new();
+            let mut first_byte = Vec::new();
+            let mut first_event = Vec::new();
+            let mut non_success_statuses = 0;
+            let mut unexpected_responses = 0;
             let start = Instant::now();
-            let responses = engine::collect(config, origin, &cases).await?;
-            let elapsed = start.elapsed().as_secs_f64();
-            let captures = || {
-                responses
-                    .iter()
-                    .filter_map(|response| response.as_ref().ok())
-            };
+            let mut responses = stream::iter(suite.rows()?)
+                .map(|row| async {
+                    let (case, baseline) = row?;
+                    let response =
+                        engine::capture(&client, origin, &case, config.max_body_bytes).await;
+                    Ok::<_, anyhow::Error>((baseline, response))
+                })
+                .buffer_unordered(config.concurrency);
+            while let Some(row) = responses.next().await {
+                let (baseline, response) = row?;
+                if !differences(config, &baseline, &response).is_empty() {
+                    unexpected_responses += 1;
+                }
+                if let Ok(capture) = response {
+                    elapsed_us.push(capture.elapsed_us);
+                    first_byte.extend(capture.first_byte_us);
+                    first_event.extend(capture.first_event_us);
+                    non_success_statuses += usize::from(!(200..300).contains(&capture.status));
+                }
+            }
             results.push(Benchmark {
                 service,
                 repeat,
-                requests: cases.len(),
-                transport_errors: cases.len() - captures().count(),
-                non_success_statuses: captures()
-                    .filter(|response| !(200..300).contains(&response.status))
-                    .count(),
-                unexpected_responses: responses
-                    .iter()
-                    .zip(&baseline)
-                    .filter(|(response, row)| match response {
-                        Ok(response) => !compare(&row.response, response, config).is_empty(),
-                        Err(_) => true,
-                    })
-                    .count(),
-                requests_per_second: cases.len() as f64 / elapsed.max(f64::EPSILON),
-                latency_us: percentiles(captures().map(|response| response.elapsed_us)),
-                first_byte_us: percentiles(
-                    captures().filter_map(|response| response.first_byte_us),
-                ),
-                first_event_us: percentiles(
-                    captures().filter_map(|response| response.first_event_us),
-                ),
+                requests,
+                transport_errors: requests - elapsed_us.len(),
+                non_success_statuses,
+                unexpected_responses,
+                requests_per_second: requests as f64
+                    / start.elapsed().as_secs_f64().max(f64::EPSILON),
+                latency_us: percentiles(elapsed_us.into_iter()),
+                first_byte_us: percentiles(first_byte.into_iter()),
+                first_event_us: percentiles(first_event.into_iter()),
             });
         }
     }

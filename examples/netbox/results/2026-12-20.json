@@ -1,0 +1,152 @@
+{
+  "site_count": 10000,
+  "corpus_sha256": "1fc4589d4a0246a386374aa9627730b3467575dd22a4ffad64f6bc41489793a1",
+  "cycles": 40,
+  "repeats": 2,
+  "medians": [
+    {
+      "concurrency": 8,
+      "service": "source",
+      "requests_per_second": 7.149201078917736,
+      "api_cpu_us_per_request": 139846.0888888889,
+      "db_cpu_us_per_request": 95073.19097222222,
+      "api_cpu_percent": 99.85688115330485,
+      "api_peak_anon_mib": 240.61328125,
+      "mean_ms": 1116.2488756944445,
+      "p50_ms": 1000.8075,
+      "p95_ms": 1841.117,
+      "p99_ms": 2493.6975
+    },
+    {
+      "concurrency": 8,
+      "service": "target",
+      "requests_per_second": 120.8932714836788,
+      "api_cpu_us_per_request": 1034.8909722222222,
+      "db_cpu_us_per_request": 62335.720138888886,
+      "api_cpu_percent": 12.262265107991546,
+      "api_peak_anon_mib": 2.15234375,
+      "mean_ms": 64.54116041666667,
+      "p50_ms": 19.8455,
+      "p95_ms": 297.434,
+      "p99_ms": 336.4505
+    }
+  ],
+  "runs": [
+    {
+      "service": "source",
+      "repeat": 1,
+      "requests": 720,
+      "transport_errors": 0,
+      "non_success_statuses": 40,
+      "unexpected_responses": 0,
+      "requests_per_second": 7.188842047292714,
+      "latency_us": {
+        "mean": 1110533.9055555556,
+        "p50": 999944,
+        "p95": 1832712,
+        "p99": 2465040
+      },
+      "first_byte_us": {
+        "mean": 1110521.5472222222,
+        "p50": 999905,
+        "p95": 1832642,
+        "p99": 2464890
+      },
+      "first_event_us": null,
+      "api_cpu_us_per_request": 139049.43333333332,
+      "db_cpu_us_per_request": 96105.88333333333,
+      "api_cpu_percent": 99.86172721196581,
+      "api_peak_anon_mib": 240.08203125,
+      "resource_window_s": 100.25421629999983,
+      "memory_samples": 917,
+      "concurrency": 8
+    },
+    {
+      "service": "target",
+      "repeat": 1,
+      "requests": 720,
+      "transport_errors": 0,
+      "non_success_statuses": 40,
+      "unexpected_responses": 0,
+      "requests_per_second": 127.55791036119422,
+      "latency_us": {
+        "mean": 60955.194444444445,
+        "p50": 19195,
+        "p95": 278030,
+        "p99": 315512
+      },
+      "first_byte_us": {
+        "mean": 60943.19305555556,
+        "p50": 19193,
+        "p95": 278027,
+        "p99": 315510
+      },
+      "first_event_us": null,
+      "api_cpu_us_per_request": 964.0833333333334,
+      "db_cpu_us_per_request": 58820.11944444444,
+      "api_cpu_percent": 12.089690265561835,
+      "api_peak_anon_mib": 2.078125,
+      "resource_window_s": 5.741586300000563,
+      "memory_samples": 54,
+      "concurrency": 8
+    },
+    {
+      "service": "target",
+      "repeat": 2,
+      "requests": 720,
+      "transport_errors": 0,
+      "non_success_statuses": 40,
+      "unexpected_responses": 0,
+      "requests_per_second": 114.22863260616337,
+      "latency_us": {
+        "mean": 68127.1263888889,
+        "p50": 20496,
+        "p95": 316838,
+        "p99": 357389
+      },
+      "first_byte_us": {
+        "mean": 68111.05555555556,
+        "p50": 20495,
+        "p95": 316837,
+        "p99": 357388
+      },
+      "first_event_us": null,
+      "api_cpu_us_per_request": 1105.6986111111112,
+      "db_cpu_us_per_request": 65851.32083333333,
+      "api_cpu_percent": 12.434839950421258,
+      "api_peak_anon_mib": 2.2265625,
+      "resource_window_s": 6.40219739999975,
+      "memory_samples": 60,
+      "concurrency": 8
+    },
+    {
+      "service": "source",
+      "repeat": 2,
+      "requests": 720,
+      "transport_errors": 0,
+      "non_success_statuses": 40,
+      "unexpected_responses": 0,
+      "requests_per_second": 7.109560110542758,
+      "latency_us": {
+        "mean": 1121963.8458333334,
+        "p50": 1001671,
+        "p95": 1849522,
+        "p99": 2522355
+      },
+      "first_byte_us": {
+        "mean": 1121951.161111111,
+        "p50": 1001669,
+        "p95": 1849207,
+        "p99": 2522078
+      },
+      "first_event_us": null,
+      "api_cpu_us_per_request": 140642.74444444446,
+      "db_cpu_us_per_request": 94040.4986111111,
+      "api_cpu_percent": 99.8520350946439,
+      "api_peak_anon_mib": 241.14453125,
+      "resource_window_s": 101.41283139999996,
+      "memory_samples": 921,
+      "concurrency": 8
+    }
+  ]
+}

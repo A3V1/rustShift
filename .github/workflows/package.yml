@@ -1,0 +1,33 @@
+name: Package RustShift
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  binaries:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: cargo build --locked --release --bin rustshift
+      - run: python tools/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustshift-${{ runner.os }}-${{ runner.arch }}
+          path: target/packages/rustshift-*
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t rustshift:local .
+      - run: docker run --rm rustshift:local --version
+      - run: docker save -o rustshift.tar rustshift:local
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustshift-linux-container
+          path: rustshift.tar

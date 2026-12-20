@@ -6,7 +6,7 @@
 
 RustShift records responses from your current HTTP API, replays the same requests against its replacement, and shows what changed. Debug a Python-to-Rust migration in the dashboard or check any two HTTP services in CI.
 
-[Install](#install) · [Check your own API](#check-your-own-api) · [Try the demo](#run-the-browser-demo) · [NetBox results](#netbox-case-study) · [Documentation](#documentation)
+[Install](#install) · [Check your own API](#check-your-own-api) · [Try the demo](#quick-demo) · [NetBox results](#netbox-case-study) · [Documentation](#documentation)
 
 ## Both APIs returned 200. One served the wrong page.
 
@@ -39,6 +39,14 @@ cd rustShift
 cargo install --path . --locked --bin rustshift
 rustshift --version
 ```
+
+## Quick demo
+
+Run `rustshift demo` from any directory. Open the printed loopback URL, choose **Failures only**, then select the regression under **Regressions**. The second page returns the first two sites. Try **Reproduce request**, then **Verify target** and open a previous run from **Run history**. This demo runs two temporary APIs and keeps your project files separate.
+
+![RustShift demo showing a blocked endpoint, the two incorrect names, and verification history](assets/demo.gif)
+
+[Try the FastAPI and Axum example](#run-the-browser-demo) · [Explore the migration tools](docs/migration-tools.md)
 
 ## Check your own API
 
@@ -106,7 +114,16 @@ Recapture the baseline when you change the requests or accept new source behavio
 
 ## Use in CI
 
-Give the job a reviewed `baseline.jsonl`, the matching `corpus.jsonl` and the config. The source can stay offline. From the workspace directory, run `rustshift verify`. A mismatch exits with code `1` and the JSON output includes the run ID and failure groups.
+Give the job a reviewed `baseline.jsonl`, the matching `corpus.jsonl` and the config. The source can stay offline. From the workspace directory, run `rustshift verify`. Exit code `0` means verification passed, `1` means at least one mismatch, and `2` means the command could not complete. Target timeouts count as mismatches.
+
+```sh
+rustshift history
+rustshift report --format terminal
+rustshift report --format html > readiness.html
+rustshift report --format junit > rustshift.xml
+```
+
+The report shows parity per endpoint, source and target p95 latency, and changes since the previous comparable run. Use the run ID from `verify` with `report --run-id` when jobs share a database. See [CI and packaging](docs/migration-tools.md#ci-and-packaging) for the GitHub Action and Docker commands.
 
 For performance checks, start both services and run a repeatable workload.
 
@@ -173,7 +190,11 @@ We ported the site list and detail endpoints from NetBox 4.4.10 to Rust. The fir
 | Restore pagination | 18/18 passed |
 | Compare performance at concurrency 1 and 8 | 6,480 timed responses matched, including 360 expected 404s |
 
-The benchmark compares the full NetBox application with a specialized two-route port on six synthetic sites. Its results describe that workload. They don't isolate the effect of changing languages.
+The [extended experiment](docs/netbox-case-study.md#extended-experiment) matched **27/27** cases on **10,000 sites** and detected **4/4** deliberately introduced regressions, including an invalid token being accepted.
+
+The [10,000-site benchmark](docs/netbox-benchmark.md#larger-inventory) matched all **2,880** timed responses. At eight requests in flight, median throughput was 7.15 requests/s for NetBox and 120.89 for the two-route Rust port.
+
+The original benchmark compares the full NetBox application with a specialized two-route port on six synthetic sites. Its results describe that workload. They don't isolate the effect of changing languages.
 
 [Run the migration demo](docs/netbox-case-study.md) · [Review the benchmark](docs/netbox-benchmark.md) · [Inspect the raw results](examples/netbox/results/2026-12-13.json)
 
@@ -181,6 +202,8 @@ The benchmark compares the full NetBox application with a specialized two-route 
 
 | Task | Guide |
 | --- | --- |
+| Review readiness, import Postman or HAR files, exercise scenarios and shadow requests | [Migration tools](docs/migration-tools.md) |
+| Profile RustShift with 10,000 and 100,000 requests | [Scale tests](docs/migration-tools.md#scale-tests) · [Measured overhead](docs/migration-tools.md#local-scale-results) |
 | Send headers and bodies or generate cases from OpenAPI | [Request files](docs/project-guide.md#prepare-a-request-corpus) |
 | Ignore volatile fields or set numeric tolerances | [Comparison rules](docs/project-guide.md#set-comparison-rules) |
 | Record and replay upstream dependencies | [HTTP replay](docs/project-guide.md#record-and-replay-upstream-http) |
@@ -188,3 +211,7 @@ The benchmark compares the full NetBox application with a specialized two-route 
 | Explore the Calculator migration and finite SSE tests | [Case studies](docs/case-study.md) |
 | Fix startup, port or configuration problems | [Troubleshooting](docs/project-guide.md#troubleshooting) |
 | Understand the code and project history | [Implementation map](docs/project-guide.md#implementation-map) · [Project journal](docs/project-journal.md) |
+
+## License
+
+[MIT](LICENSE)

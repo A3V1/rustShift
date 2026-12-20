@@ -1,6 +1,6 @@
 # RustShift project journal
 
-**Resume here (13 December 2026).** The local demo and first benchmark are complete. The next handoff step is to include the new files in Git and verify the instructions from a clean checkout. Broader permission and validation coverage, larger inventories and longer measurement windows remain open.
+**Resume here (20 December 2026).** Use `rustshift demo` for a temporary walkthrough. The [migration tools](migration-tools.md) describe run compatibility, data handling, traffic shadowing and local testing. The [expanded NetBox experiment](netbox-case-study.md#extended-experiment) adds validation and permission cases to the original study.
 
 This journal records decisions, experiments and outcomes. Dates use India time. The [project guide](project-guide.md) explains how to build and operate RustShift. The [case studies](case-study.md) contain the longer experiments.
 
@@ -12,7 +12,7 @@ Use a fresh checkout and a separate test directory. A new maintainer should be a
 2. [Trace one request](project-guide.md#trace-one-request-in-the-rust-code) from the CLI through HTTP capture, comparison and storage. Use the [implementation map](project-guide.md#implementation-map) to find the corresponding tests.
 3. Run the [NetBox regression demo](netbox-case-study.md#present-the-migration). Confirm 18, 17 and 18 passes. Inspect the failed run using its local ID and explain why HTTP 200 was insufficient.
 4. Open the [benchmark report](netbox-benchmark.md) from the saved JSON. Explain the two-route scope, the separate database CPU measurement and the limitations of short memory samples.
-5. Review the [CI workflow](../.github/workflows/ci.yml). Run the separate NetBox crate tests with `cargo test --locked --manifest-path examples/netbox/Cargo.toml` because the root Cargo commands do not cover that crate.
+5. Review the [CI workflow](../.github/workflows/ci.yml). The NetBox CI job runs the separate crate tests with `cargo test --locked --manifest-path examples/netbox/Cargo.toml` because the root Cargo commands do not cover that crate.
 
 ## 2026-12-08 | Initial repository
 
@@ -133,6 +133,10 @@ The preflight matched 540/540 responses. All 6,480 timed requests matched across
 We reorganized the [README](../README.md) around installing the CLI, checking an existing API pair and running the optional examples. We used the saved NetBox pagination failure for the [dashboard screenshot](../assets/rustshift-workspace.png). The local locked installation succeeded, with Cargo warnings about yanked Serde packages. We verified the example workflow with temporary services, checked local documentation links and ran the automated demo with 100/100 passing cases.
 
 At handoff review, the latest local NetBox report was run 13 with 18/18 matches. The saved benchmark contained 6,480 requests with zero unexpected responses or transport errors. These checks used local evidence. The new files still needed to be committed, published and tested from a fresh clone.
+
+## 2026-12-20 | Readiness and larger workloads
+
+Added versioned verification history, streaming verification, dashboard history and exports, imports, scenarios, minimization, local traffic shadowing and build workflows. The native NetBox run exercised 27 cases on 10,000 sites, detected four deliberate changes and returned to full parity. The [Docker benchmark on 10,000 sites](netbox-benchmark.md#larger-inventory) matched all 2,880 timed responses. A separate [local scale test](migration-tools.md#local-scale-results) measured RustShift on 10,000 and 100,000 digest requests.
 
 ## Add an entry after each milestone
 
