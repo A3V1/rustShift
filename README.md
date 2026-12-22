@@ -2,15 +2,249 @@
 
 [![CI](https://github.com/A3V1/rustShift/actions/workflows/ci.yml/badge.svg)](https://github.com/A3V1/rustShift/actions/workflows/ci.yml)
 
-RustShift checks whether two versions of an API give the same answers. It saves responses from the original API (the **source**), sends the same requests to the new API (the **target**), and shows the differences in your browser.
+RustShift shows what would change for your API's clients after a release. Give it a request your app already makes. It compares the status, selected headers and response body, down to individual JSON fields. Your API can be written in any language.
 
-[Watch the demo](assets/demo.gif) · [Run it locally](#quick-demo) · [Install the CLI](#install) · [Check your own API](#check-your-own-api) · [NetBox results](#netbox-case-study) · [Documentation](#documentation)
+[Install](#install) · [Check your own API](#check-your-own-api) · [Try the quick demo](#quick-demo) · [Watch the demo](assets/demo.gif) · [NetBox results](#netbox-case-study) · [Documentation](#documentation)
 
-## Quick demo
+## Check your own API
 
-Both sample APIs report success (`HTTP 200`), but one returns the first page of results twice. You'll see how to catch that bug in your browser. One command starts both APIs and the dashboard. No Python, Docker, or configuration files are needed.
+Suppose you're changing how your store calculates stock. The product page expects a number. Would it still work if the new API returned `"7"` instead of `7`? Start with the request that page makes. You can do this without adding RustShift to your application.
 
-Already have Rust and this project? [Skip to step 3](#3-start-the-demo).
+| What you have | How to use RustShift |
+| --- | --- |
+| Two versions running, such as a stable service and a branch on your laptop | [Open the dashboard](#1-open-your-workspace) and [compare one request](#2-compare-one-request). You can stop there for a quick check. |
+| One API that you're about to change | [Save today's responses](#test-one-api-before-and-after-a-release), deploy the change, then check the same URL again. |
+| A Postman collection or browser traffic export | [Turn existing requests into repeatable checks](#use-a-postman-collection-or-browser-recording). |
+| No API ready yet | [Practice with the inventory example](#practice-with-the-inventory-example) to follow the screenshots, or [run a preloaded demo](#quick-demo). |
+
+**Pick one request you know works.** Open your app, find a request that returns JSON in your browser's **Network** tab and note its method and full URL. You can also take those values from Postman or curl. Choose a record with the same test data on both versions.
+
+> [!IMPORTANT]
+> RustShift sends real requests. Start with a read-only route. Both services receive the same path, query, headers and body, including any test credentials you enter. Only use services you trust with those values. Keep request files, baselines and SQLite history private.
+
+### 1. Open your workspace
+
+[Install RustShift](#install) once. Then open a terminal in a folder where you keep your projects. Create a separate folder for this API's checks. You can replace `inventory-check` with a name like `orders-check`.
+
+```sh
+mkdir inventory-check
+cd inventory-check
+rustshift init
+rustshift ui
+```
+
+If you already ran `rustshift init`, return to that folder and run only `rustshift ui`. Leave it running and open the address it prints, usually [http://127.0.0.1:8484](http://127.0.0.1:8484). Port `8484` serves the dashboard. Your APIs run separately.
+
+On a fresh workspace, **No valid corpus loaded** and **Baseline needed** are expected. If both versions are running, [go straight to step 2](#2-compare-one-request).
+
+![New workspace with Compare one request at the top right and Import JSONL under the default API endpoints](assets/inventory-workspace.png)
+
+#### Test one API before and after a release
+
+[Open a workspace](#1-open-your-workspace) and use the current version as your reference. For example, you might run version 1 on `http://localhost:5000` today and version 2 on that same port tomorrow.
+
+1. **Before changing the code**, [set both endpoints](#3-save-your-api-endpoints) to `http://localhost:5000` or your own address. [Import your requests](#4-import-the-requests-you-want-to-repeat) and click **Capture baseline**. This saves the current responses.
+2. **After the change**, run the updated API at the same address with the same test data. Reopen the same workspace and click **Verify target**. Keep the original baseline so you can see what changed.
+
+For a brand-new API, first check that its responses are correct for your users. RustShift can then detect changes from that starting point.
+
+#### Practice with the inventory example
+
+To reproduce the screenshots, [open a workspace](#1-open-your-workspace), then open a second terminal in the downloaded `rustShift` folder containing `Cargo.toml` and run the following command.
+
+```sh
+cargo run --locked --example inventory
+```
+
+Leave this terminal running. It starts the current API on port `8100` and a replacement with a deliberate stock error on port `8200`. Open [item 42](http://127.0.0.1:8100/api/items/42) to check that the current API returns a lamp with seven in stock. Use the **Local inventory example** column in step 2.
+
+### 2. Compare one request
+
+Click **Compare one request**. The **source** gives the answers you trust. The **target** is the version you're testing. Both must be reachable from the machine running RustShift.
+
+Suppose you usually look up an order with `curl "https://stable.example.com/v1/orders/123?include=items"`. Split the URL just after the host and optional port. The new deployment has a different host, but the rest of the request stays the same.
+
+| Dashboard field | Local inventory example | Example orders service |
+| --- | --- | --- |
+| **Source URL** | `http://127.0.0.1:8100` | `https://stable.example.com` |
+| **Target URL** | `http://127.0.0.1:8200` | `https://candidate.example.com` |
+| **Method** | `GET` | `GET` |
+| **Path and query** | `/api/items/42` | `/v1/orders/123?include=items` |
+
+Replace the example values with your own addresses and route. Keep the full route, including any `/api` or `/v1` prefix and query string, in **Path and query**. Both versions must accept that same route. The `example.com` hosts are placeholders.
+
+For a public `GET`, leave **Request options** empty. If you need a token or a body, expand the instructions below before sending the request.
+
+<details>
+<summary>Does your API need authentication or a JSON body?</summary>
+
+Expand **Request options**. In **Headers (JSON)**, enter a JSON object with string values. Replace the example token with a test token accepted by both services.
+
+```json
+{"Authorization":"Bearer YOUR_TEST_TOKEN","Content-Type":"application/json"}
+```
+
+For a `GET`, leave **Request body** empty. If both APIs support a read-only search such as `POST /api/items/search`, choose `POST`, enter `/api/items/search` in **Path and query**, and paste the raw JSON below into **Request body**.
+
+```json
+{"name":"Lamp"}
+```
+
+Clear any headers or body you no longer need before trying a different request.
+
+</details>
+
+Click **Compare**. Read **Source response** and **Target response** side by side. Check that both returned the data you expected. Two identical `401` errors also count as a match.
+
+![Compare one request showing HTTP 200 on both sides, with stock returned as a number on the source and a string on the target](assets/inventory-compare.png)
+
+In the inventory example, both requests succeeded, but **Differences** shows `/stock` with **Expected** `7` and **Observed** `"7"`. A client expecting a number received a string. Try another path, such as `/api/items?limit=2&offset=2`, and click **Compare** again.
+
+**You can stop here for a one-time check.** The form leaves your workspace URLs, request list, baseline and run history unchanged. To save the check for later, note your URLs and request details, click **Close** and continue below.
+
+### 3. Save your API endpoints
+
+Under **API endpoints**, check **Source API** and **Target API**. If both already match your services, [skip to step 4](#4-import-the-requests-you-want-to-repeat). Otherwise, find the file shown next to **Configuration** at the bottom of the dashboard. Stop the dashboard with **Ctrl+C** in its terminal and edit that file in your workspace.
+
+In `rustshift.yaml`, set `source` and `target` to the two server addresses from step 2. For a before-and-after test, use the same address for both. Keep the other settings. The inventory example uses these values.
+
+```yaml
+source: http://127.0.0.1:8100
+target: http://127.0.0.1:8200
+```
+
+<details>
+<summary>Using rustshift.json from an older installation?</summary>
+
+Keep that file and update its two addresses. This minimal example shows the JSON syntax. Preserve any other fields in your file.
+
+```json
+{
+  "source": "http://127.0.0.1:8100",
+  "target": "http://127.0.0.1:8200"
+}
+```
+
+</details>
+
+Save the file, run `rustshift ui` again from the same folder and reload the page. Confirm both addresses under **API endpoints**. **Refresh workspace** reads updated requests and results. Configuration changes require a restart.
+
+### 4. Import the requests you want to repeat
+
+The dashboard calls your list of requests the **Request corpus**. [Import an existing collection](#use-a-postman-collection-or-browser-recording) or create a UTF-8 text file named `requests.jsonl`. Pick a descriptive `id` and use the method and path from your request. Leave the server address out of this file.
+
+For the orders example, the entire file can be one line.
+
+```jsonl
+{"id":"order-with-items","method":"GET","path":"/v1/orders/123?include=items"}
+```
+
+Choose cases your users care about. Can they see an existing item, get the right error for a missing item and browse the next page? Give each request a unique ID and its own line. Omit the surrounding array and commas between lines.
+
+For the inventory example, use the [included inventory.jsonl](examples/inventory/inventory.jsonl) file directly. It contains these three requests.
+
+```jsonl
+{"id":"item-42","method":"GET","path":"/api/items/42"}
+{"id":"missing-item","method":"GET","path":"/api/items/999999"}
+{"id":"page-two","method":"GET","path":"/api/items?limit=2&offset=2"}
+```
+
+If authentication is required, include `"headers":{"Authorization":"Bearer YOUR_TEST_TOKEN"}` in each case that needs it. [See how to save a request body](docs/project-guide.md#prepare-a-request-corpus).
+
+1. Under **API endpoints**, click **Import JSONL**. Select your `requests.jsonl` or, for the example, `examples/inventory/inventory.jsonl`.
+2. Check the count under **Request corpus**. Expect **1 case** for the order or **3 cases** for inventory. RustShift saves a copy as `corpus.jsonl` in your workspace.
+3. To update the list, edit your file and click **Replace JSONL**. Include every case you want to keep. If you edit `corpus.jsonl` directly, click **Refresh workspace**.
+
+#### Use a Postman collection or browser recording
+
+[Open a workspace](#1-open-your-workspace) and [set your endpoints](#3-save-your-api-endpoints). Export a Postman collection or save a browser network recording as a HAR file. Resolve URL variables first. Save the file in your workspace, open another terminal there and run the command for your file.
+
+| Input | Command |
+| --- | --- |
+| Postman collection | `rustshift import collection.postman_collection.json --output from-postman.jsonl` |
+| Browser recording | `rustshift import session.har --output from-browser.jsonl` |
+
+Review the generated file. RustShift removes the original hosts and common credential headers. Keep only routes for the API you're checking, remove unintended writes and supply test credentials where needed. In the dashboard, click **Import JSONL** and select the generated file. [See import limitations](docs/migration-tools.md#import-client-requests).
+
+### 5. Capture the source and verify the target
+
+1. For a new request list, click **Capture baseline** while the trusted version is running. RustShift sends every case to the **source** and saves the responses in `baseline.jsonl`. Wait for **Baseline ready**.
+2. Start the new version if needed, then click **Verify target**. RustShift sends the same cases to the **target**, compares them with the saved responses and records a run in `rustshift.sqlite`. The source can be offline for this step.
+3. Read **Latest verification**. If all cases pass, the target matched the source on the requests you tested. For the inventory example, **3 requests tested, 2 passed, 1 failed** means **66.7% behavior parity**. The missing item passes if both services return the same `404` response.
+
+By default RustShift checks the HTTP status, `Content-Type` and body. JSON object key order and formatting can differ. Array order and value types matter.
+
+### 6. Find a difference and confirm the fix
+
+1. Under **Migration readiness**, check **Failures only**. Find the route with a failed case. Requests that differ only in query parameters share a row.
+2. Under **Regressions**, click the group for the failing route, such as `GET /api/items/42`. Each group opens one representative failure. Expand **Saved request and responses** to see what RustShift sent and what each API returned.
+
+   ![Recorded stock mismatch for item-42, with the saved request, source baseline, observed target and Reproduce request button](assets/inventory-regression.png)
+
+3. Check the data first. If both versions read the same record, look at the code that builds the response. In this example the target needs to return a number for `stock`. To try the fix, press **Ctrl+C** in the inventory API terminal, leave the dashboard running, and restart the sample services with the fix enabled.
+
+   ```sh
+   cargo run --locked --example inventory -- --fixed
+   ```
+
+4. Click **Reproduce request** to retry just that request against the current target. Look for **The request now matches.** The saved run still shows the original failure.
+5. Click **Verify target** again to save a new run. In this example, all three cases now pass.
+6. Under **Run history**, click a run number to review it. Use **Export HTML** to download its report and **Refresh workspace** to return to current results.
+
+**Keep the baseline fixed while debugging.** Capture a fresh baseline when you change the requests, switch sources or accept new source behavior. To continue another day, run `rustshift ui` in the same folder and click **Verify target**. Press **Ctrl+C** in each terminal when you finish.
+
+<details>
+<summary>Compare performance after the responses match</summary>
+
+With two versions running, open **Benchmarks**, set **Repeats** to `1` and click **Run benchmark**. This sends the whole request list to both services again. Check that **Unexpected** is zero before comparing **Req/s** and **P95**. Use a larger, representative workload for [performance measurements](docs/project-guide.md#benchmark-both-services).
+
+</details>
+
+### Troubleshooting your dashboard
+
+| What you see | What to do |
+| --- | --- |
+| `rustshift ui` reports `unrecognized subcommand` | [Update the CLI](#install), then return to the workspace and rerun only `rustshift ui`. |
+| Port 8484 is busy | Stop the demo or run `rustshift ui --port 8485` and open the URL it prints. |
+| An invalid URL or a failed request | Keep `/api/...` in **Path and query**. Check that both services are reachable from the computer running RustShift. |
+| **Capture baseline** is disabled | Import at least one valid request. Hover over **No valid corpus loaded** for the file error. |
+| **Verify target** is disabled | Confirm the source URL and case count, then capture a matching baseline. |
+| Only timestamps or generated IDs differ | Check whether clients rely on those fields before [ignoring specific JSON fields](docs/project-guide.md#set-comparison-rules). |
+
+<details>
+<summary>Run the same checks from the terminal</summary>
+
+From the workspace folder, capture the source once and verify the target. Skip the first command if you already captured the baseline in the dashboard.
+
+```sh
+rustshift baseline
+rustshift verify
+rustshift report --format terminal
+```
+
+```mermaid
+flowchart LR
+    A[Request file] --> B[Source API]
+    A --> C[Target API]
+    B --> D[Saved baseline]
+    D --> E{Compare}
+    C --> E
+    E --> F[Pass or saved differences]
+```
+
+If `item-42` fails, inspect the saved differences offline. After fixing the target, replay that request and rerun the full suite.
+
+```sh
+rustshift inspect --case item-42
+rustshift reproduce --case item-42
+rustshift verify
+```
+
+</details>
+
+## Install
+
+Already have `rustshift`? Run `rustshift --help`. If the list includes `ui`, [open a workspace](#1-open-your-workspace). Otherwise, follow these steps to install or update it. Rust and Git are used to build the tool. Your own API needs no Rust dependencies.
 
 ### 1. Get the tools
 
@@ -33,15 +267,30 @@ git clone https://github.com/A3V1/rustShift.git
 cd rustShift
 ```
 
-### 3. Start the demo
+### 3. Install the command
 
-Run this from the project folder, the one containing `Cargo.toml`. In VS Code, open that folder and select **Terminal → New Terminal**.
+From the downloaded project folder containing `Cargo.toml`, run the following commands. The first build needs internet access and can take several minutes.
+
+```sh
+cargo install --path . --locked --bin rustshift
+rustshift --help
+```
+
+Check that the command list includes `ui` and `demo`. Older builds can show the same version number. If either command is missing, use `where.exe rustshift` on Windows or `which -a rustshift` on macOS and Linux to check which copy runs first.
+
+Return to [your first check](#1-open-your-workspace) or [try the quick demo](#quick-demo).
+
+## Quick demo
+
+Both sample APIs report success (`HTTP 200`), but one returns the first page of results twice. One command starts both APIs and the dashboard with the requests, baseline and results already loaded.
+
+Already [installed the CLI](#install)? Run `rustshift demo` from any folder. Otherwise, [get the tools](#1-get-the-tools), [download the project](#2-download-rustshift) and run the command below from the folder containing `Cargo.toml`.
 
 ```sh
 cargo run --locked -- demo
 ```
 
-The first run needs internet access and can take several minutes while Cargo downloads and compiles the dependencies. Wait for these lines in the terminal.
+The first Cargo build needs internet access and can take several minutes. Wait for these lines in the terminal.
 
 ```text
 Temporary demo with one deliberate pagination regression. Stop with Ctrl+C.
@@ -50,7 +299,7 @@ RustShift UI: http://127.0.0.1:8484
 
 **Leave the terminal running** and open [http://127.0.0.1:8484](http://127.0.0.1:8484) in your browser. Under **Latest verification**, look for **3 requests tested, 2 passed, 1 failed**. The failure is intentional. RustShift has already saved the source responses (the **baseline**) and checked the target against them.
 
-### 4. Find the bug
+### Find the bug
 
 1. Under **Migration readiness**, check **Failures only**. The remaining row, `GET /sites`, matched only one of two requests.
 2. Under **Regressions**, click the `GET /sites` group. The failed request is `GET /sites?limit=2&offset=2`. It asks for two sites after skipping the first two.
@@ -67,7 +316,7 @@ Click **Reproduce request** to try just the failing request again. Click **Verif
 
 **Try it yourself.** Click **Compare one request** at the top. Keep both URLs and the `GET` method. Enter `/sites?limit=2` in **Path and query** and click **Compare**. The responses match. Change the path to `/sites?limit=2&offset=2` and compare again to see the two different responses side by side.
 
-**Stop the demo** by pressing **Ctrl+C** in the terminal. Run `cargo run --locked -- demo` again from the project folder for a fresh session. The demo uses temporary data and leaves your project files alone.
+**Stop the demo** by pressing **Ctrl+C** in the terminal. Run the same command again for a fresh session. The demo uses temporary data and leaves your project files alone.
 
 ### Troubleshooting the demo
 
@@ -79,81 +328,6 @@ Click **Reproduce request** to try just the failing request again. Click **Verif
 | Port 8484 is already in use | Run `cargo run --locked -- demo --port 8485` and open [http://127.0.0.1:8485](http://127.0.0.1:8485). |
 | The page won't open or says “Forbidden” | Keep the demo running and copy the exact `http://127.0.0.1:...` address printed after `RustShift UI` into your browser. |
 | `rustshift demo` reports `unrecognized subcommand` | You may have an older version installed. Run `cargo run --locked -- demo` in the project folder to use the code you downloaded. |
-
-## Install
-
-This step is optional for the quick demo. To use the `rustshift` command from any folder, run these commands once from the [downloaded project folder](#2-download-rustshift).
-
-```sh
-cargo install --path . --locked --bin rustshift
-rustshift --version
-```
-
-You can now start the same demo with `rustshift demo`, [try the FastAPI and Axum example](#run-the-browser-demo), or check your own services below.
-
-## Check your own API
-
-Start both services with the same test data. After [installing RustShift](#install), run these commands from the project folder to create a separate folder for your checks.
-
-```sh
-cd ..
-mkdir inventory-check
-cd inventory-check
-rustshift init
-rustshift ui
-```
-
-Open [the dashboard](http://127.0.0.1:8484) and select **Compare one request**. Enter the two API addresses and a path such as `/items/42`, then click **Compare**. Press **Ctrl+C** to stop the dashboard before editing the config.
-
-### Turn the comparison into a repeatable test
-
-In `rustshift.yaml`, set the existing service as `source` and the replacement as `target`.
-
-```yaml
-source: http://127.0.0.1:8000
-target: http://127.0.0.1:3000
-```
-
-Create `corpus.jsonl` beside the config. Use your own routes, one request per line with a unique ID.
-
-```jsonl
-{"id":"item-42","method":"GET","path":"/items/42"}
-{"id":"missing-item","method":"GET","path":"/items/999999"}
-{"id":"page-two","method":"GET","path":"/items?limit=2&offset=2"}
-```
-
-From `inventory-check`, capture the source responses and verify the target.
-
-```sh
-rustshift baseline
-rustshift verify
-rustshift report --format terminal
-```
-
-```mermaid
-flowchart LR
-    A[Request file] --> B[Source API]
-    A --> C[Target API]
-    B --> D[Saved baseline]
-    D --> E{Compare}
-    C --> E
-    E --> F[Pass or saved differences]
-```
-
-RustShift compares HTTP status, content type and body. JSON key order and whitespace can differ. A matching `404` passes.
-
-**Keep the baseline fixed while debugging.** If `page-two` fails, inspect the saved differences offline. After fixing the target, replay that request and rerun the full suite.
-
-```sh
-rustshift inspect --case page-two
-rustshift reproduce --case page-two
-rustshift verify
-```
-
-Recapture the baseline when you change the requests or accept new source behavior.
-
-> [!IMPORTANT]
-> RustShift sends real requests and forwards the same request headers to both services. Start with read-only cases and test credentials. Request files, baselines, SQLite history and replay recordings can contain sensitive data. Keep them out of version control.
 
 ## Use in CI
 

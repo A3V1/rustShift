@@ -37,6 +37,7 @@ rustshift.yml
 /cassettes/
 
 # The shipped examples need these reviewed inputs
+!/examples/inventory/inventory.jsonl
 !/examples/netbox/rustshift.json
 !/examples/netbox/corpus.jsonl
 !/examples/public-api/rustshift.json

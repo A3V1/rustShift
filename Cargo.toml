@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/A3V1/rustShift"
-include = ["src/**", "migrations/**", "examples/rust-api/main.rs", "examples/calculator-api/main.rs", "examples/transport.rs", "benches/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+include = ["src/**", "migrations/**", "examples/rust-api/main.rs", "examples/calculator-api/main.rs", "examples/inventory/main.rs", "examples/inventory/inventory.jsonl", "examples/transport.rs", "benches/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
 description = "Behavioral verification for HTTP API migrations"
 
 [dependencies]
