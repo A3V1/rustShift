@@ -13,6 +13,12 @@ use std::{collections::BTreeMap, path::Path};
 
 pub fn import(file: &Path, output: &Path) -> Result<usize> {
     let document: Value = serde_json::from_reader(std::fs::File::open(file)?)?;
+    let cases = import_document(&document)?;
+    write_json_lines(output, &cases)?;
+    Ok(cases.len())
+}
+
+pub(crate) fn import_document(document: &Value) -> Result<Vec<Case>> {
     let entries = document
         .pointer("/log/entries")
         .or_else(|| document.get("item"))
@@ -21,8 +27,7 @@ pub fn import(file: &Path, output: &Path) -> Result<usize> {
     let mut cases = Vec::new();
     import_items(entries, &mut cases)?;
     ensure!(!cases.is_empty(), "No requests in collection");
-    write_json_lines(output, &cases)?;
-    Ok(cases.len())
+    Ok(cases)
 }
 
 fn import_items(items: &[Value], cases: &mut Vec<Case>) -> Result<()> {

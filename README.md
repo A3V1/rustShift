@@ -131,6 +131,18 @@ Save the file, run `rustshift ui` again from the same folder and reload the page
 
 ### 4. Import the requests you want to repeat
 
+**Build a list in the dashboard.** Click **+ Build request list**, choose the method, enter a path and click **+ Add request**. Repeat for each case. Expand **Request options** to add headers and a body. Review the draft, then click **Save request list**. Saving replaces the workspace list after confirmation. It sends no requests to your APIs.
+
+| Starting point | Dashboard action |
+| --- | --- |
+| OpenAPI 3 JSON or YAML | Click **OpenAPI**, select a file and choose an operation. Replace path parameters like `{id}` with test values and supply any query parameters, headers and body before adding it. [Automated positive and negative case generation](docs/project-guide.md#prepare-a-request-corpus) uses the CLI. |
+| Postman or HAR | Click **Postman / HAR** and select an export. Review the draft, remove unwanted requests and restore test credentials as needed. |
+| AI assistant | Click **MCP setup** and copy the configuration into a compatible client. The client starts the MCP server and can call `verify`, `mismatches` and `reproduce`. |
+
+![Building a list from an OpenAPI operation](assets/request-builder.png)
+
+#### Use a JSONL file instead
+
 The dashboard calls your list of requests the **Request corpus**. [Import an existing collection](#use-a-postman-collection-or-browser-recording) or create a UTF-8 text file named `requests.jsonl`. Pick a descriptive `id` and use the method and path from your request. Leave the server address out of this file.
 
 For the orders example, the entire file can be one line.
@@ -157,7 +169,7 @@ If authentication is required, include `"headers":{"Authorization":"Bearer YOUR_
 
 #### Use a Postman collection or browser recording
 
-[Open a workspace](#1-open-your-workspace) and [set your endpoints](#3-save-your-api-endpoints). Export a Postman collection or save a browser network recording as a HAR file. Resolve URL variables first. Save the file in your workspace, open another terminal there and run the command for your file.
+[Open a workspace](#1-open-your-workspace) and [set your endpoints](#3-save-your-api-endpoints). Export a Postman collection or save a browser network recording as a HAR file. Resolve URL variables first. Choose **Postman / HAR** to review the requests in the dashboard. To convert files in a terminal instead, run the matching command from your workspace.
 
 | Input | Command |
 | --- | --- |

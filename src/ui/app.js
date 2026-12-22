@@ -39,6 +39,9 @@ function updateControls() {
   const readiness = [project?.cases, project?.baseline_ready, project?.baseline_ready, selected];
   pendingButtons.forEach((button, i) => { button.disabled = busy || !readiness[i]; });
   get("upload").disabled = busy || !project;
+  for (const id of ["build", "open-spec", "open-collection", "open-mcp"]) {
+    get(id).disabled = busy || !project;
+  }
   get("refresh").disabled = busy;
   get("open-compare").disabled = busy;
   get("repeats").disabled = busy;
@@ -416,3 +419,149 @@ function renderEndpoints() {
   if (!rows.children.length) rows.insertRow().insertCell().textContent = "No matching endpoints";
 }
 for (const name of ["route-filter","method-filter","status-filter","kind-filter","blocked"]) get(name).addEventListener("input",renderEndpoints);
+
+const builder = get("builder");
+const draft = get("draft");
+const fileInput = get("import-document");
+const hints = {
+  manual: "Add routes for both APIs. Review the list below to rename requests or remove lines before saving.",
+  spec: "Choose an OpenAPI 3 JSON or YAML file. Select a route and fill in path values, query parameters and any required body. Use the CLI for generated test data.",
+  collection: "Choose a Postman collection or HAR file. Imports append to this draft. Review routes and replace masked credentials before saving.",
+};
+let mode;
+let revision = 0;
+function builderError(message = "") {
+  text("builder-error", message);
+  get("builder-error").hidden = !message;
+}
+function updateDraft() {
+  const size = draft.value.split("\n").filter(line => line.trim()).length;
+  text("draft-count", count(size) + (size === 1 ? " request" : " requests"));
+  get("save-list").disabled = !size;
+  builderError();
+}
+function changeMode(next) {
+  mode = next;
+  revision++;
+  for (const button of get("modes").children) button.setAttribute("aria-pressed", button.dataset.mode === mode);
+  text("instructions", hints[mode]);
+  fileInput.hidden = mode === "manual";
+  fileInput.accept = mode === "spec" ? ".json,.yaml,.yml" : ".json,.har";
+  fileInput.value = "";
+  get("operation-label").hidden = true;
+  get("draft-form").hidden = mode !== "manual";
+  get("draft-form").reset();
+  builderError();
+}
+for (const button of get("modes").children) button.onclick = () => changeMode(button.dataset.mode);
+for (const [id, type] of [["build","manual"], ["open-spec","spec"], ["open-collection","collection"]]) {
+  get(id).onclick = () => {
+    changeMode(type);
+    updateDraft();
+    text("destination", "Save to " + project.corpus_path.split(/[\\/]/).at(-1) + " for " + project.source + " → " + project.target +
+      ". Saving sends no API requests." + (project.cases ? " This replaces all existing cases." : ""));
+    text("save-list", project.cases ? "Replace request list" : "Save request list");
+    builder.showModal();
+  };
+}
+get("close-builder").onclick = () => builder.close();
+builder.onclose = () => { revision++; };
+draft.oninput = updateDraft;
+function appendCases(rows) {
+  const ids = new Set(draft.value.split("\n").filter(line => line.trim()).map(line => JSON.parse(line).id));
+  const lines = rows.map(row => {
+    let id = row.id;
+    for (let n = 2; ids.has(id); n++) id = row.id + "-" + n;
+    ids.add(id);
+    return JSON.stringify({ ...row, id });
+  });
+  draft.value = [draft.value.trimEnd(), ...lines].filter(Boolean).join("\n");
+  draft.scrollTop = draft.scrollHeight;
+  updateDraft();
+}
+get("draft-form").onsubmit = event => {
+  event.preventDefault();
+  const path = get("draft-path").value.trim();
+  if (!path.startsWith("/") || path.startsWith("//") || /[{}\s#]/.test(path)) {
+    builderError("Use a relative path starting with / and replace any {parameters} with test values.");
+    return;
+  }
+  const row = { id: "request", method: get("draft-method").value, path };
+  const headers = get("draft-headers").value.trim();
+  if (headers) {
+    try {
+      row.headers = JSON.parse(headers);
+      if (!row.headers || typeof row.headers !== "object" || Array.isArray(row.headers) ||
+          Object.values(row.headers).some(value => typeof value !== "string")) throw new Error();
+    } catch {
+      builderError("Enter headers as a JSON object with string values.");
+      return;
+    }
+  }
+  if (get("draft-body").value) row.body = get("draft-body").value;
+  try {
+    appendCases([row]);
+    get("draft-form").reset();
+    if (mode === "spec") get("operation").onchange();
+  } catch { builderError("Fix the JSON in the draft before adding another request."); }
+};
+get("operation").onchange = () => {
+  const [method, path] = get("operation").value.split(" ");
+  get("draft-method").value = method;
+  get("draft-path").value = path;
+  builderError();
+};
+fileInput.onchange = async () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const current = ++revision;
+  get("operation-label").hidden = get("draft-form").hidden = true;
+  builderError();
+  try {
+    const action = mode === "spec" ? "operations" : "collection";
+    const data = await request("/api/action", { action, document: await file.text() });
+    if (current !== revision) return;
+    if (mode === "collection") {
+      appendCases(data);
+      fileInput.value = "";
+    } else {
+      get("operation").replaceChildren(...data.map(op => new Option(op.method + " " + op.path)));
+      get("operation-label").hidden = get("draft-form").hidden = false;
+      get("operation").onchange();
+    }
+  } catch (error) { if (current === revision) builderError(error.message); }
+};
+get("save-list").onclick = async () => {
+  if (project.cases && !confirm("Replace all " + project.cases + " saved requests with this draft?")) return;
+  const controls = [...builder.querySelectorAll("button, input, textarea, select")];
+  controls.forEach(control => { control.disabled = true; });
+  builder.oncancel = event => event.preventDefault();
+  try {
+    const result = await request("/api/action", { action: "upload", corpus: draft.value });
+    draft.value = "";
+    builder.close();
+    clearBenchmark();
+    await run("Refreshing workspace…", async () => {
+      await refresh();
+      return "Saved " + count(result.cases) + (result.cases === 1 ? " request." : " requests.") +
+        (project.baseline_ready ? "" : " Capture a baseline to verify the target.");
+    });
+  } catch (error) { builderError(error.message); }
+  finally {
+    controls.forEach(control => { control.disabled = false; });
+    builder.oncancel = null;
+  }
+};
+get("open-mcp").onclick = () => run("Preparing MCP configuration…", async () => {
+  const config = await request("/api/action", { action: "mcp_setup" });
+  text("mcp-config", JSON.stringify(config, null, 2));
+  text("copy-result", "");
+  get("mcp-dialog").showModal();
+});
+get("close-mcp").onclick = () => get("mcp-dialog").close();
+get("copy-config").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(get("mcp-config").textContent);
+    text("copy-result", "Copied");
+  } catch { text("copy-result", "Select the configuration above and copy it manually."); }
+};

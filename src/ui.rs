@@ -149,6 +149,13 @@ async fn project(State(state): State<Arc<Workspace>>) -> Result<Json<Value>, Api
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 enum Action {
+    Collection {
+        document: String,
+    },
+    Operations {
+        document: String,
+    },
+    McpSetup,
     Compare {
         source: String,
         target: String,
@@ -175,6 +182,32 @@ enum Action {
     },
 }
 
+fn operations(document: &str) -> Result<Vec<Value>> {
+    let spec: Value = serde_saphyr::from_reader(document.as_bytes())
+        .context("Expected an OpenAPI JSON or YAML document")?;
+    anyhow::ensure!(
+        spec["openapi"]
+            .as_str()
+            .is_some_and(|v| v.starts_with("3.")),
+        "Choose an OpenAPI 3 document"
+    );
+    let mut operations = Vec::new();
+    if let Some(paths) = spec["paths"].as_object() {
+        for (path, entry) in paths {
+            for method in ["get", "head", "post", "put", "patch", "delete", "options"] {
+                if entry[method].is_object() {
+                    operations.push(json!({"method":method.to_uppercase(), "path":path}));
+                }
+            }
+        }
+    }
+    anyhow::ensure!(
+        !operations.is_empty(),
+        "No supported operations found under paths"
+    );
+    Ok(operations)
+}
+
 async fn action(
     State(state): State<Arc<Workspace>>,
     Json(action): Json<Action>,
@@ -187,6 +220,18 @@ async fn action(
     })?;
     let config = &state.config;
     match action {
+        Action::Collection { document } => {
+            let data = serde_json::from_str(&document).context("Expected Postman or HAR JSON")?;
+            json_response(crate::extras::import_document(&data)?)
+        }
+        Action::Operations { document } => json_response(operations(&document)?),
+        Action::McpSetup => {
+            let exe = std::env::current_exe().context("locating RustShift")?;
+            let path = std::path::absolute(&state.path).context("locating workspace")?;
+            json_response(
+                json!({"mcpServers":{"rustshift":{"command":exe,"args":["--config",path,"mcp"]}}}),
+            )
+        }
         Action::Compare {
             source,
             target,

@@ -61,8 +61,16 @@
         <footer class="corpus">
           <div><strong>Request corpus</strong> <span id="corpus-name">Loading…</span></div>
           <input type="file" id="corpus-file" accept=".jsonl,.ndjson,.txt" hidden>
-          <button type="button" id="upload" class="button quiet" disabled>Import JSONL</button>
+          <div class="actions">
+            <button type="button" id="upload" class="button quiet" disabled>Import JSONL</button>
+            <button type="button" id="build" class="button primary" disabled>+ Build request list</button>
+          </div>
         </footer>
+        <div class="connections">
+          <button id="open-spec"><b>API</b><span>OpenAPI<small>Choose routes from a spec</small></span></button>
+          <button id="open-collection"><b>↧</b><span>Postman / HAR<small>Import saved requests</small></span></button>
+          <button id="open-mcp"><b>⌘</b><span>MCP setup<small>Connect an AI client</small></span></button>
+        </div>
       </section>
       <section aria-labelledby="results-heading">
         <div class="section-heading">
@@ -135,6 +143,46 @@
       <footer class="workspace-footer">Configuration <code id="config-path">—</code></footer>
     </div>
   </main>
+  <dialog class="studio" id="builder" aria-labelledby="builder-title">
+    <header class="panel-heading"><h2 id="builder-title">Build request list</h2><button class="button" id="close-builder">Close</button></header>
+    <div class="studio-body">
+      <div class="actions" id="modes">
+        <button class="button" data-mode="manual">Manual</button>
+        <button class="button" data-mode="spec">OpenAPI</button>
+        <button class="button" data-mode="collection">Postman / HAR</button>
+      </div>
+      <p class="metadata" id="instructions"></p>
+      <input type="file" id="import-document" aria-label="Import document">
+      <label id="operation-label" hidden>Operation<select id="operation"></select></label>
+      <form id="draft-form">
+        <div class="draft-route">
+          <label>Method<select id="draft-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select></label>
+          <label>Path and query<input required id="draft-path" placeholder="/api/items/42"></label>
+          <button class="button" type="submit">+ Add request</button>
+        </div>
+        <details class="compare-options">
+          <summary>Request options</summary>
+          <div class="compare-fields">
+            <label>Headers (JSON)<textarea id="draft-headers" rows="2" placeholder='{"Content-Type":"application/json"}'></textarea></label>
+            <label>Request body<textarea id="draft-body" rows="2" placeholder='{"name":"Lamp"}'></textarea></label>
+          </div>
+        </details>
+      </form>
+      <label>Requests to save · one JSON object per line<textarea id="draft" rows="6" spellcheck="false" placeholder="Add a request above or paste JSONL here"></textarea></label>
+      <p id="destination" class="metadata"></p>
+      <div class="studio-footer"><strong id="draft-count"></strong><button class="button primary" id="save-list">Save request list</button></div>
+      <p id="builder-error" role="alert" class="feedback" data-kind="error" hidden></p>
+    </div>
+  </dialog>
+  <dialog class="studio" id="mcp-dialog" aria-labelledby="mcp-title">
+    <header class="panel-heading"><h2 id="mcp-title">Connect an MCP client</h2><button class="button" id="close-mcp">Close</button></header>
+    <div class="studio-body">
+      <p>Merge this entry into your client's MCP configuration and restart the client. It launches RustShift over standard input and output.</p>
+      <pre id="mcp-config"></pre>
+      <div class="actions"><button class="button primary" id="copy-config">Copy configuration</button><span id="copy-result" role="status"></span></div>
+      <p class="metadata">Capture a baseline first. Ask your client to call <code>verify</code>, read <code>mismatches</code> or <code>reproduce</code> a failure by fingerprint. Verification and reproduction send real requests to your target.</p>
+    </div>
+  </dialog>
   <dialog id="compare-dialog" aria-labelledby="compare-heading">
     <header class="panel-heading">
       <h2 id="compare-heading">Compare one request</h2>

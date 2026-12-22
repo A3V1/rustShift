@@ -65,6 +65,15 @@ def exercise(base, target, other):
     project = json.loads(fetch("/api/project"))
     assert project["latest"] is None and project["cases"] is None
 
+    spec = {"openapi": "3.1.0", "paths": {"/items/{id}": {"get": {}, "parameters": []}}}
+    assert action("operations", document=json.dumps(spec)) == [{"path": "/items/{id}", "method": "GET"}]
+    fetch("/api/action", {"action": "operations", "document": "{}"}, expected=422)
+    entry = {"request": {"url": "https://example.org/items?a=1", "method": "GET"}}
+    converted = action("collection", document=json.dumps({"log": {"entries": [entry]}}))
+    assert converted[0]["path"] == "/items?a=1"
+    fetch("/api/action", {"action": "collection", "document": "invalid"}, expected=422)
+    assert json.loads(fetch("/api/project")) == project
+
     comparison = {
         "source": project["source"],
         "target": f"http://127.0.0.1:{other.server_port}",
