@@ -40,7 +40,8 @@ function updateControls() {
   const readiness = [project?.cases, project?.baseline_ready, project?.baseline_ready, selected];
   pendingButtons.forEach((button, i) => { button.disabled = busy || !readiness[i]; });
   get("upload").disabled = busy || !project;
-  for (const id of ["build", "edit-list", "curl", "open-spec", "open-collection", "open-mcp", "configure", "workspaces", "rules", "paste"]) {
+  for (const id of ["build", "edit-list", "curl", "open-spec", "open-collection", "open-mcp", "configure", "workspaces", "rules", "paste",
+    "create-workspace", "try-demo", "exit-demo", "start-paste", "start-request"]) {
     if (get(id)) get(id).disabled = busy || !project;
   }
   get("refresh").disabled = busy;
@@ -107,7 +108,8 @@ async function renderSummary(next) {
   text("stale", historical ? "Viewing a historical run. Refresh to return to current results." :
     "The last run used different inputs or has no version information. Verify this workspace to see current results.");
   get("download").hidden = !summary;
-  if (summary && typeof exportReport === "function") exportReport(summary);
+  if (!summary) get("download").removeAttribute("href");
+  else if (typeof exportReport === "function") exportReport(summary);
   else if (summary) get("download").href = "/api/report/" + summary.run_id;
   renderReadiness();
   const failed = summary ? summary.total - summary.passed : 0;
@@ -397,6 +399,9 @@ function renderReadiness() {
   get("endpoint-report").hidden = !report;
   get("ready-status").hidden = !report;
   if (!report) {
+    get("endpoint-rows").replaceChildren();
+    text("report-note", "");
+    text("ready-status", "");
     text("changes", summary ? "This older run has no endpoint metrics." : "Verify the target to see matching endpoints and blockers.");
     return;
   }

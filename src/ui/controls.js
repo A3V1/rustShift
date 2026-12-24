@@ -1,5 +1,7 @@
 // Small inline line icons keep both the local UI and the offline file self-contained.
 const paths = {
+  plus: "M5 12h14M12 5v14",
+  arrow: "M4 12h16m-7-7 7 7-7 7",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   layers: "m3 7 9-5 9 5-9 5z M3 12l9 5 9-5 M3 17l9 5 9-5",
   bug: "M7 10a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0z M7 10h10 M9 6 7 3m8 3 2-3M4 7l3 3m10 0 3-3M3 14h4m10 0h4M4 20l3-3m10 0 3 3M12 14v7",

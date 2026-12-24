@@ -4,23 +4,26 @@
     <p>Use HTTPS origins without paths. Both APIs must allow browser requests from <strong id="host"></strong>. Headers and bodies go to both services. Use test data only.</p>
     <label>Source URL<input type="url" required id="from" placeholder="https://stable.example.com"></label>
     <label>Target URL<input type="url" required id="to" placeholder="https://candidate.example.com"></label>
-    <p class="metadata">Switching APIs starts a new workspace. Save your current workspace first to keep its requests, rules and history.</p>
+    <p class="metadata" id="switch-warning">Switching APIs starts a new workspace. Save your current workspace first to keep its requests, rules and history.</p>
     <p role="alert" id="invalid"></p>
-    <div class="actions"><button class="button primary">Use endpoints</button><button type="button" id="reset-demo" class="button">Restore demo</button></div>
+    <div class="actions"><button class="button primary" id="use-endpoints">Create Workspace</button></div>
   </form>
 </dialog>
 <dialog class="studio compact" id="workspace-dialog" aria-labelledby="workspace-title">
   <header class="panel-heading"><h2 id="workspace-title">Workspaces</h2><button class="button" data-close>Close</button></header>
   <div class="studio-body">
-    <p>Save a snapshot of this API pair, request list, rules, baseline and last 10 runs. Save again after changes. The last saved or opened snapshot loads on startup.</p>
-    <p class="feedback" data-kind="warning">Snapshots may contain headers, queries and response bodies. They are stored unencrypted in this browser and accessible to other pages on the same origin. Keep secrets out of saved workspaces.</p>
-    <form class="actions" id="save-workspace">
-      <label>Workspace name<input id="snapshot-name" required maxlength="60" placeholder="Inventory staging"></label>
-      <button class="button primary">Save snapshot</button>
-    </form>
+    <div id="snapshot-controls">
+      <p>Save a snapshot of this API pair, request list, rules, baseline and last 10 runs. Save again after changes. The last saved or opened snapshot loads on startup.</p>
+      <p class="feedback" data-kind="warning">Snapshots may contain headers, queries and response bodies. They are stored unencrypted in this browser and accessible to other pages on the same origin. Keep secrets out of saved workspaces.</p>
+      <form class="actions" id="save-workspace">
+        <label>Workspace name<input id="snapshot-name" required maxlength="60" placeholder="Inventory staging"></label>
+        <button class="button primary">Save snapshot</button>
+      </form>
+    </div>
     <h3>Saved on this device</h3>
     <div id="snapshot-list"></div>
     <p role="status" id="storage-status"></p>
+    <button class="button" id="back-to-start">Back to start</button>
   </div>
 </dialog>
 <dialog class="studio compact" id="rules-dialog" aria-labelledby="rules-title">

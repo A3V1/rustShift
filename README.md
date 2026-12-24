@@ -10,7 +10,11 @@ RustShift shows what would change for your API's clients after a release. Give i
 
 ### Start in the browser
 
-Try **Compare JSON** with the two sample responses. Click **Compare JSON** again in the dialog to see why a number and a string differ at `/stock`. The browser runs the same Rust comparator as the CLI through WebAssembly. On small screens, open **Menu** to find the tools.
+On your first visit, choose **Create Workspace** for your own APIs or **Try Demo** for an offline example. The demo runs three requests and deliberately fails one. **Exit demo** takes you back to the start screen. RustShift only reopens a workspace automatically if you previously saved or opened a snapshot.
+
+![RustShift start screen with Create Workspace, Try Demo and quick comparisons](assets/browser-start.png)
+
+For a quick check, **Compare JSON** and **Compare one request** work without creating a workspace. Try the two example JSON responses to see why a number and a string differ at `/stock`. The browser runs the same Rust comparator as the CLI through WebAssembly.
 
 <details>
 <summary>Preview the browser dashboard and the sample pagination failure</summary>
@@ -19,10 +23,12 @@ Try **Compare JSON** with the two sample responses. Click **Compare JSON** again
 
 </details>
 
-1. Choose **Use your APIs**. Enter the source and target HTTPS origins, such as `https://stable.example.com` and `https://candidate.example.com`. Both services must allow browser requests from `https://a3v1.github.io` through CORS. For local or private APIs and MCP, use the [local dashboard](#1-open-your-workspace).
+1. Choose **Create Workspace** or **Use your APIs** inside the demo. Enter the source and target HTTPS origins, such as `https://stable.example.com` and `https://candidate.example.com`. Both services must allow browser requests from `https://a3v1.github.io` through CORS. For local or private APIs and MCP, use the [local dashboard](#1-open-your-workspace).
 2. Choose **Request builder**. Enter `/api/items/42`, click **+ Add request**, then add `/api/items/43` and click **Save request list**. You can also import JSONL, OpenAPI, Postman or HAR. The browser supports up to 50 requests per list and responses up to 512 KiB each.
 3. Click **Capture baseline**, then **Verify target**. Use **Failures only** to narrow the table. Under **Regressions**, inspect the expected and observed values for each changed path.
 4. To keep this setup, click the workspace name beside the folder icon, name your snapshot and select **Save snapshot**. It includes the API pair, requests, comparison rules, baseline and up to ten runs. Save again after changes. On reopening, RustShift restores the last snapshot you saved or opened without contacting your APIs.
+
+On small screens, open **Menu** to find the workspace tools. To switch projects, select the workspace name and open a saved snapshot or choose **Back to start**. Unsaved changes are lost when you leave a workspace.
 
 **Snapshots are optional and unencrypted.** They can include headers, query parameters and response bodies. Other pages on the same origin can access browser storage. Use test data, keep credentials out of saved snapshots and delete old snapshots from **Workspaces**. The downloaded file and hosted app have separate browser storage. Live requests require connectivity.
 

@@ -1,0 +1,112 @@
+/* The browser start screen keeps the app header and hides every result panel. */
+#snapshot-controls {display:grid;gap:16px}
+#exit-demo {color:var(--brand)}
+body:not([data-start]) #welcome,
+[data-start] :is(#menu,#sections,#refresh,#open-compare,.crumb),
+[data-start] .content > :not(#welcome,#feedback) {display:none}
+body[data-start] {
+  display:grid;
+  grid-template-columns:1fr auto auto;
+  grid-template-rows:auto 1fr auto;
+  min-height:100svh;
+  background:radial-gradient(ellipse 62% 54% at 50% 17%,#467cff10,transparent),var(--bg);
+}
+body[data-start]::before {content:"";grid-area:1/1/2/-1;background:#090d16}
+[data-start] .sidebar,[data-start] main {display:contents}
+[data-start] .brand,[data-start] .topbar {min-height:72px;background:#090d16;border:0}
+[data-start] .brand {grid-area:1/1;padding-left:var(--padding)}
+[data-start] .topbar {grid-area:1/3;padding-left:8px}
+[data-start] .topbar .actions {gap:8px;margin:0}
+[data-start] .topbar .icon {color:#e1e9fa}
+[data-start] .topbar .button,[data-start] .workspace-switch {
+  background:#141b29;color:#f5f7ff;border:1px solid #303b50;font-size:13px;font-weight:550;
+  padding:8px 13px;min-height:37px;gap:8px;margin:0
+}
+[data-start] .workspace-switch {grid-area:1/2;align-self:center;box-shadow:none}
+[data-start] .workspace-switch i:last-child {display:none}
+[data-start] .workspace-switch:hover,[data-start] .topbar :is(.button,.icon):hover {background:#233049;color:white}
+[data-start] .content {grid-area:2/1/3/-1;align-content:center;max-width:766px;padding:36px 22px 48px}
+[data-start] .sidebar-footer {
+  grid-area:3/1/4/-1;display:flex;border:0;justify-content:center;
+  margin:0;padding:12px 18px 26px;font-size:13px;color:var(--muted)
+}
+:root:not([data-theme=dark]) [data-start] .sidebar-footer {color:#53617a}
+#welcome {text-align:center;position:relative}
+#welcome::before {
+  content:"";position:absolute;width:100%;height:225px;inset:-58px 0 auto;pointer-events:none;
+  background:radial-gradient(circle,#6592f53b 1px,transparent 1.35px) center/16px 16px;
+  mask-image:radial-gradient(ellipse at center,black 6%,transparent 72%);
+}
+.route-art {width:min(384px,100%);position:relative;display:block;margin:0 auto 24px}
+.route-art .circuit {stroke:var(--brand);opacity:.25}
+.route-art .api-node {fill:var(--panel);stroke:var(--border)}
+.route-art .hub-frame {stroke:var(--ring);stroke-opacity:.25;fill:var(--tint)}
+#welcome h1 {font-size:clamp(32px,3vw,44px);font-weight:700;letter-spacing:-.045em;line-height:1.15}
+#welcome > p {margin:12px auto 0;font-size:16px;color:var(--muted)}
+.start-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:38px 0 28px}
+.start-option {
+  text-align:left;padding:24px 26px 26px;border:1px solid var(--border);border-radius:16px;
+  display:grid;align-content:start;align-items:center;grid-template-columns:1fr auto;
+  background:var(--panel);color:var(--ink);box-shadow:0 3px 9px #0c1e4406,0 1px 2px #0c1e4405
+}
+.option-icon {
+  display:grid;place-items:center;width:42px;height:42px;border-radius:12px;
+  background:var(--tint);color:var(--brand)
+}
+.option-icon i[data-i],.start-option i[data-i=arrow] {width:21px;height:21px}
+.start-option i[data-i=arrow] {color:var(--muted)}
+.start-option strong {grid-column:1/-1;margin:21px 0 6px;font-size:20px;letter-spacing:-.025em;font-weight:650}
+.start-option > span:last-child {grid-column:1/-1;color:var(--muted);font-size:14px;line-height:1.55;max-width:32ch}
+#create-workspace {background:var(--accent);color:white;border-color:#194dda;box-shadow:0 7px 17px #1748cf24}
+#create-workspace .option-icon {background:#ffffff24;color:white}
+#create-workspace > span:last-child,#create-workspace i {color:white}
+#create-workspace:hover {background:#1648d8}
+#try-demo:hover {border-color:var(--ring)}
+.quick-tools {display:flex;align-items:center;justify-content:center;gap:22px;flex-wrap:wrap}
+.quick-tools button {display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--sub);font-weight:550;padding:8px}
+.quick-tools button:hover {color:var(--brand)}
+#install i {display:none}
+.quick-tools button i {color:var(--brand)}
+.quick-tools::before {content:"";height:16px;width:1px;order:1;background:var(--border)}
+.quick-tools button:last-child {order:2}
+@media(prefers-reduced-motion:no-preference) {
+  .start-option {transition:background .15s,border-color .15s,transform .15s}
+  .start-option:hover {transform:translateY(-2px)}
+}
+@media(max-width:760px) {
+  [data-start] .brand,[data-start] .topbar {min-height:62px}
+  [data-start] .topbar .button,[data-start] .workspace-switch {font-size:12px;padding:7px;gap:5px;min-height:34px}
+  [data-start] .workspace-switch {max-width:none}
+  [data-start] .workspace-switch i:first-child {display:inline-flex}
+  [data-start] .topbar .actions {gap:5px;flex-wrap:nowrap}
+  .topbar .actions .button[download],.topbar .actions #install {display:inline-flex;font-size:0;gap:0;padding-inline:7px}
+  .topbar .actions .button[download] i,.topbar .actions #install i {display:inline-flex}
+  .start-option {padding:20px}
+}
+@media(max-width:600px) {
+  [data-start] .content {padding:26px 18px}
+  .route-art {width:275px;margin-bottom:14px}
+  #welcome > p {font-size:14px;margin-top:9px;max-width:35ch}
+  .start-options {grid-template-columns:1fr;gap:12px;margin:24px 0 16px}
+  .start-option {padding:18px;grid-template-columns:auto 1fr auto;column-gap:13px;row-gap:4px}
+  .option-icon {width:36px;height:36px;grid-area:1/1/3/2}
+  .start-option i[data-i=arrow] {grid-area:1/3/3/4;width:18px}
+  .start-option strong {grid-area:1/2;margin:0;font-size:17px}
+  .start-option > span:last-child {grid-area:2/2;font-size:13px;line-height:1.45;max-width:none}
+  .quick-tools {gap:8px}
+  .quick-tools button {font-size:12px;padding:8px 2px;gap:4px}
+  .quick-tools button i[data-i] {width:16px}
+  [data-start] .sidebar-footer {padding-bottom:18px}
+}
+@media(max-width:390px) {
+  [data-start] .brand {padding-left:10px;gap:6px;font-size:17px}
+  [data-start] .workspace-switch i:first-child {display:none}
+  [data-start] .topbar {padding-inline:5px 7px}
+  .start-option {padding:16px;column-gap:10px}
+  .quick-tools {gap:5px}
+  .quick-tools button i[data-i] {display:none}
+  [data-start] .topbar .actions {gap:2px}
+  [data-start] .topbar .actions .button {padding-inline:5px}
+  body:not([data-start]) .topbar .actions {gap:3px}
+  body:not([data-start]) .topbar .actions :is(.button,.icon) {padding-inline:4px}
+}

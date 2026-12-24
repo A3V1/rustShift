@@ -1,6 +1,6 @@
 // Browser-only workspace. No remote storage or request proxy.
 const sample = ['https://source.example','https://target.example'];
-let endpoints = sample, cases = [], baseline = [], runs = [], controller, progress;
+let endpoints = [], cases = [], baseline = [], runs = [], controller, progress;
 let sequence = 0, baselineId = 0, corpusId = 0, reportUrl;
 const methods = ['GET','POST','HEAD','PUT','PATCH','DELETE','OPTIONS'];
 const check = (condition, message) => { if (!condition) throw new Error(message); };

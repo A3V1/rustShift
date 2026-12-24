@@ -1,0 +1,37 @@
+<section id="welcome" aria-labelledby="welcome-title">
+  <svg class="route-art" viewBox="0 0 384 112" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+    <g class="circuit">
+      <path d="M7 36h22l16 20h25m-49 25h13l20-25m323-20h-22l-16 20h-25m49 25h-13l-20-25"/>
+      <path d="M100 56h18l24-26h27m-69 26h18l24 26h27m115-26h-18l-24-26h-27m69 26h-18l-24 26h-27"/>
+      <circle cx="7" cy="36" r="3"/><circle cx="377" cy="36" r="3"/>
+    </g>
+    <path stroke="var(--ring)" d="M96 56h192"/>
+    <path stroke="var(--ring)" d="m138 52 4 4-4 4m108-8-4 4 4 4"/>
+    <g class="api-node">
+      <rect x="54" y="32" width="48" height="48" rx="13"/>
+      <rect x="282" y="32" width="48" height="48" rx="13"/>
+    </g>
+    <path d="M68 47h20v7H68zm0 11h20v7H68zM72 50.5h1m-1 11h1m229-14h-1q-3 0-3 3v3q0 3-3 3 3 0 3 3v3q0 3 3 3h1m8-18h1q3 0 3 3v3q0 3 3 3-3 0-3 3v3q0 3-3 3h-1"/>
+    <rect class="hub-frame" x="153" y="17" width="78" height="78" rx="23"/>
+    <rect x="160" y="24" width="64" height="64" rx="17" stroke="none" fill="var(--accent)"/>
+    <path d="M172 41h15l10 15-10 15h-15l10-15zm20 0h10l10 15-10 15h-10l10-15z" stroke="none" fill="white"/>
+  </svg>
+  <h1 id="welcome-title">Compare your APIs</h1>
+  <p>Check how responses change between two versions of your API.</p>
+  <div class="start-options">
+    <button id="create-workspace" class="start-option" aria-labelledby="create-label" aria-describedby="create-help" disabled>
+      <span class="option-icon"><i data-i="plus"></i></span><i data-i="arrow"></i>
+      <strong id="create-label">Create Workspace</strong>
+      <span id="create-help">Connect your APIs, add requests and capture a baseline.</span>
+    </button>
+    <button id="try-demo" class="start-option" aria-labelledby="demo-label" aria-describedby="demo-help" disabled>
+      <span class="option-icon"><i data-i="play"></i></span><i data-i="arrow"></i>
+      <strong id="demo-label">Try Demo</strong>
+      <span id="demo-help">Explore a sample run and investigate a failed request offline.</span>
+    </button>
+  </div>
+  <div class="quick-tools">
+    <button id="start-paste" disabled><i data-i="braces"></i>Compare JSON</button>
+    <button id="start-request" disabled><i data-i="split"></i>Compare one request</button>
+  </div>
+</section>
