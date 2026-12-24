@@ -12,6 +12,13 @@ RustShift shows what would change for your API's clients after a release. Give i
 
 Try **Compare JSON** with the two sample responses. Click **Compare JSON** again in the dialog to see why a number and a string differ at `/stock`. The browser runs the same Rust comparator as the CLI through WebAssembly. On small screens, open **Menu** to find the tools.
 
+<details>
+<summary>Preview the browser dashboard and the sample pagination failure</summary>
+
+![The browser demo shows two passing requests and one failed request with the changed JSON paths and names](assets/browser-dashboard.png)
+
+</details>
+
 1. Choose **Use your APIs**. Enter the source and target HTTPS origins, such as `https://stable.example.com` and `https://candidate.example.com`. Both services must allow browser requests from `https://a3v1.github.io` through CORS. For local or private APIs and MCP, use the [local dashboard](#1-open-your-workspace).
 2. Choose **Request builder**. Enter `/api/items/42`, click **+ Add request**, then add `/api/items/43` and click **Save request list**. You can also import JSONL, OpenAPI, Postman or HAR. The browser supports up to 50 requests per list and responses up to 512 KiB each.
 3. Click **Capture baseline**, then **Verify target**. Use **Failures only** to narrow the table. Under **Regressions**, inspect the expected and observed values for each changed path.
