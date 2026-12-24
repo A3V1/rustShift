@@ -51,7 +51,7 @@ async function capture(origin,row,signal) {
   if (sample.includes(origin)) {
     const second = url.searchParams.get('offset') === '2';
     const value = url.pathname === '/sites' ? {results: second && origin === sample[0] ? ['London East','London West'] : ['Amsterdam','Delhi']} : {ok:true};
-    return {status:200,type:'application/json',body:new TextEncoder().encode(JSON.stringify(value)),us:0};
+    return {status:200,type:'application/json',body:new TextEncoder().encode(JSON.stringify(value)),us:null};
   }
   try {
     const abort = AbortSignal.timeout(12000);
@@ -74,29 +74,29 @@ async function capture(origin,row,signal) {
     return {error:error.name==='TimeoutError'?'Timed out after 12 seconds.':'Request failed. Check HTTPS, redirects and CORS for '+location.origin+'. For private APIs, use the local CLI.'};
   }
 }
-function compare(a,b) {
-  const result=[];
-  const add=(kind,location,expected,actual)=>result.push({kind,location,expected:String(expected).slice(0,2000),actual:String(actual).slice(0,2000)});
-  if(a.error || b.error){ add('transport','',a.error||'HTTP response',b.error||'HTTP response'); return result; }
-  if(a.status!==b.status) add('status','',a.status,b.status);
-  if(a.type!==b.type) add('header','Content-Type',a.type,b.type);
-  const decode=x=>new TextDecoder().decode(x.body);
-  const show=x=>JSON.stringify(x)??'<missing>';
-  function diff(x,y,path,depth) {
-    if(x===y || result.length>=100) return;
-    if(depth<50 && x && y && typeof x==='object' && typeof y==='object' && Array.isArray(x)===Array.isArray(y)) {
-      for(const k of new Set([...Object.keys(x),...Object.keys(y)])) {
-        diff(Object.hasOwn(x,k)?x[k]:undefined,Object.hasOwn(y,k)?y[k]:undefined,path+'/'+k.replaceAll('~','~0').replaceAll('/','~1'),depth+1);
-        if(result.length>=100) break;
-      }
-    } else add('json',path,show(x),show(y));
-  }
-  if(a.body.length===b.body.length && a.body.every((v,i)=>v===b.body[i])) return result;
-  if(/json/i.test(a.type)) {
-    try {diff(JSON.parse(decode(a)),JSON.parse(decode(b)),'',0);return result;} catch {}
-  }
-  add('body','',decode(a),decode(b));
-  return result;
+// Keep the response bytes intact, including integer IDs beyond Number.MAX_SAFE_INTEGER.
+const engine = new WebAssembly.Instance(new WebAssembly.Module(
+  Uint8Array.from(atob(wasmData), ch => ch.charCodeAt(0))
+)).exports;
+let rules = {};
+let rulesId = 0;
+function compare(a, b, settings = rules) {
+  if (a.error || b.error) return [{kind:'transport', location:'',
+    expected:a.error || 'HTTP response', actual:b.error || 'HTTP response'}];
+  const info = r => ({status:r.status, content_type:r.type});
+  const meta = new TextEncoder().encode(JSON.stringify({source:info(a), target:info(b), rules:settings}));
+  const length = meta.length + a.body.length + b.body.length;
+  const ptr = engine.reserve_input(length);
+  const input = new Uint8Array(engine.memory.buffer, ptr, length);
+  input.set(meta);
+  input.set(a.body, meta.length);
+  input.set(b.body, meta.length + a.body.length);
+  const bytes = engine.compare_responses(meta.length, a.body.length);
+  check(bytes, 'Invalid comparison settings.');
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(engine.memory.buffer, engine.output(), bytes)));
+}
+function currentRun() {
+  return baseline.length && runs[0]?.baselineId === baselineId && runs[0].rulesId === rulesId ? runs[0] : null;
 }
 function confirmSend(origins,rows,times=1) {
   if(origins.every(o=>sample.includes(o))) return;
@@ -124,7 +124,7 @@ async function verify() {
   controller=new AbortController();
   progress={total:cases.length,completed:0};
   const actual=await batch(1,controller.signal);
-  const previous=runs[0]?.baselineId===baselineId ? runs[0] : null;
+  const previous=currentRun();
   const failures={},labels={},groups={},routes=new Map(),failed=[];
   cases.forEach((row,i)=>{
     const route=row.method+' '+row.path.split('?')[0];
@@ -149,7 +149,7 @@ async function verify() {
     source_p95_us:percentile(e.source,.95),target_p95_us:percentile(e.target,.95)}));
   const passed=cases.length-failed.length;
   const version={baseline:'baseline-'+baselineId,corpus:'list-'+corpusId};
-  const report={run_id:++sequence,created_at:new Date().toISOString(),baselineId,version,failed,passed,total:cases.length,
+  const report={run_id:++sequence,created_at:new Date().toISOString(),baselineId,rulesId,rules,version,failed,passed,total:cases.length,
     parity_percent:passed*100/cases.length,target_p95_us:percentile(actual.map(x=>x.us),.95),groups,failures,
     readiness:{labels,version,endpoints:endpointsReport,previous_run:previous?.run_id,
       new_failures:failed.filter(id=>!previous?.failed.includes(id)),resolved:previous?.failed.filter(id=>!failed.includes(id))||[]}};
@@ -159,7 +159,7 @@ async function verify() {
 }
 
 async function webRequest(path,p={}) {
-  if(path==='/api/project') return {source:endpoints[0],target:endpoints[1],corpus_path:'requests.jsonl',config_path:'This tab only',cases:cases.length,baseline_ready:!!baseline.length,latest:baseline.length&&runs[0]?.baselineId===baselineId?runs[0]:null,history:runs};
+  if(path==='/api/project') return {source:endpoints[0],target:endpoints[1],corpus_path:'requests.jsonl',config_path:workspaceName ? 'Local snapshot · save changes in Workspaces' : 'This tab only',cases:cases.length,baseline_ready:!!baseline.length,latest:currentRun(),history:runs};
   if(path==='/api/progress') return progress;
   if(path==='/api/cancel'){controller?.abort();return;}
   const run=runs.find(r=>r.run_id===p.run_id);
@@ -193,7 +193,7 @@ async function webRequest(path,p={}) {
     case 'reproduce': {
       const saved=Object.values(run.failures).find(f=>f.baseline.case.id===p.case).baseline;
       confirmSend([endpoints[1]],[saved.case]);
-      return {current_differences:compare(saved.response,await capture(endpoints[1],saved.case))};
+      return {current_differences:compare(saved.response,await capture(endpoints[1],saved.case),run.rules)};
     }
     case 'benchmark': {
       check(endpoints!==sample,'Connect two real APIs for timing measurements.');
@@ -218,31 +218,4 @@ function exportReport(report) {
   reportUrl=URL.createObjectURL(new Blob(['<!doctype html><meta charset="utf-8"><title>RustShift report</title>',pre.outerHTML],{type:'text/html'}));
   get('download').href=reportUrl;
   get('download').download='rustshift.html';
-}
-async function startBrowser() {
-  get('host').textContent=location.origin;
-  get('configure').onclick=()=>get('settings').showModal();
-  get('dismiss').onclick=()=>get('settings').close();
-  get('reset-demo').onclick=()=>location.reload();
-  get('origins').onsubmit=async event=>{
-    event.preventDefault();
-    try{
-      const pair=[originOf(get('from').value),originOf(get('to').value)];
-      check(!pair.some(o=>sample.includes(o)),'Enter your own API origins.');
-      endpoints=pair; cases=[];baseline=[];runs=[];draft.value='';
-      get('compare-form').reset();get('compare-result').hidden=true;get('compare-feedback').hidden=true;
-      get('settings').close();clearBenchmark();announce('');
-      text('notice','Browser requests require CORS. Add up to 50 cases, then capture a baseline and verify.');
-      await refresh();
-    }catch(e){text('invalid',e.message);}
-  };
-  text('notice','Interactive demo · Sample data runs offline. Choose Use your APIs for live comparisons.');
-  cases=['/health','/sites?limit=2','/sites?limit=2&offset=2'].map((path,i)=>({id:['ping','first','next'][i],path,method:'GET'}));
-  corpusId++;
-  await webRequest('/api/action',{action:'baseline'});
-  await verify();
-  await refresh();
-}
-if(location.protocol!=='file:' && 'serviceWorker' in navigator){
-  navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>document.querySelector('.sidebar-footer').textContent='Offline ready').catch(()=>{});
 }

@@ -1,0 +1,51 @@
+<dialog class="studio compact" id="settings" aria-labelledby="connect-title">
+  <header class="panel-heading"><h2 id="connect-title">Connect your APIs</h2><button class="button" data-close>Close</button></header>
+  <form class="studio-body" id="origins">
+    <p>Use HTTPS origins without paths. Both APIs must allow browser requests from <strong id="host"></strong>. Headers and bodies go to both services. Use test data only.</p>
+    <label>Source URL<input type="url" required id="from" placeholder="https://stable.example.com"></label>
+    <label>Target URL<input type="url" required id="to" placeholder="https://candidate.example.com"></label>
+    <p class="metadata">Switching APIs starts a new workspace. Save your current workspace first to keep its requests, rules and history.</p>
+    <p role="alert" id="invalid"></p>
+    <div class="actions"><button class="button primary">Use endpoints</button><button type="button" id="reset-demo" class="button">Restore demo</button></div>
+  </form>
+</dialog>
+<dialog class="studio compact" id="workspace-dialog" aria-labelledby="workspace-title">
+  <header class="panel-heading"><h2 id="workspace-title">Workspaces</h2><button class="button" data-close>Close</button></header>
+  <div class="studio-body">
+    <p>Save a snapshot of this API pair, request list, rules, baseline and last 10 runs. Save again after changes. The last saved or opened snapshot loads on startup.</p>
+    <p class="feedback" data-kind="warning">Snapshots may contain headers, queries and response bodies. They are stored unencrypted in this browser and accessible to other pages on the same origin. Keep secrets out of saved workspaces.</p>
+    <form class="actions" id="save-workspace">
+      <label>Workspace name<input id="snapshot-name" required maxlength="60" placeholder="Inventory staging"></label>
+      <button class="button primary">Save snapshot</button>
+    </form>
+    <h3>Saved on this device</h3>
+    <div id="snapshot-list"></div>
+    <p role="status" id="storage-status"></p>
+  </div>
+</dialog>
+<dialog class="studio compact" id="rules-dialog" aria-labelledby="rules-title">
+  <header class="panel-heading"><h2 id="rules-title">Comparison rules</h2><button class="button" data-close>Close</button></header>
+  <form class="studio-body" id="rule-form">
+    <label>JSON comparison<select id="json-mode"><option value="structural">Structural · compare values</option><option value="exact">Exact · compare bytes</option></select></label>
+    <div id="pointer-rules">
+      <label>Ignore fields · one JSON pointer per line<textarea rows="3" id="ignored" placeholder="/updated_at&#10;/items/0/id"></textarea></label>
+      <label>Absolute numeric tolerances · JSON object<textarea rows="3" id="tolerance" placeholder='{"/price": 0.01}'></textarea></label>
+      <p class="metadata">Use an exact path for each field. A tolerance of 0.01 accepts a difference up to and including 0.01.</p>
+    </div>
+    <p>Status and Content-Type are always checked for HTTP responses. After changing rules, verify again to update the overview.</p>
+    <div class="actions"><button class="button primary">Apply rules</button><button type="button" id="defaults" class="button">Reset to defaults</button></div>
+    <p id="rule-error" role="alert"></p>
+  </form>
+</dialog>
+<dialog class="studio" id="json-box" aria-labelledby="json-title">
+  <header class="panel-heading"><h2 id="json-title">Compare JSON offline</h2><button class="button" id="done" data-close>Close</button></header>
+  <form class="studio-body" id="json-form">
+    <p>Paste two JSON responses. Comparison runs in this tab using your current rules.</p>
+    <div class="compare-fields">
+      <label>Expected<textarea id="expected" required rows="8" spellcheck="false">{"stock":7}</textarea></label>
+      <label>Observed<textarea id="observed" required rows="8" spellcheck="false">{"stock":"7"}</textarea></label>
+    </div>
+    <div class="actions"><button class="button primary">Compare JSON</button><span id="json-rule-label" class="metadata"></span></div>
+    <div id="json-result" role="status"></div>
+  </form>
+</dialog>

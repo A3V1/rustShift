@@ -3,120 +3,119 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>RustShift · Migration workspace</title>
+  <meta name="referrer" content="no-referrer">
+  <title>RustShift · API verification</title>
   <link rel="stylesheet" href="/app.css">
+  <!-- web:head -->
   <script src="/app.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#workspace">Skip to workspace</a>
   <aside class="sidebar">
-    <a class="brand" href="#workspace"><span class="logo" aria-hidden="true">R<span>↗</span></span>RustShift</a>
-    <nav aria-label="Workspace">
-      <a href="#workspace" aria-current="location"><span aria-hidden="true">▦</span> Overview</a>
-      <a href="#readiness"><span aria-hidden="true">≡</span> Readiness</a>
-      <a href="#history"><span aria-hidden="true">◷</span> History</a>
-      <a href="#regressions"><span aria-hidden="true">◇</span> Regressions</a>
-      <a href="#benchmarks"><span aria-hidden="true">⌁</span> Benchmarks</a>
+    <a class="brand" href="#workspace"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/><path fill="#fff" d="M6 9h9l6 9-6 9H6l6-9zm12 0h6l6 9-6 9h-6l6-9z"/></svg>RustShift</a>
+    <!-- web:switch -->
+    <button id="menu" class="button small" aria-controls="sections" aria-expanded="false"><i data-i="list"></i>Menu</button>
+    <nav id="sections" aria-label="Workspace">
+      <h4>Workspace</h4>
+      <a href="#workspace" aria-current="location"><i data-i="grid"></i>Overview</a>
+      <a href="#readiness"><i data-i="layers"></i>Readiness</a>
+      <a href="#regressions"><i data-i="bug"></i>Regressions <b id="alert-count" hidden></b></a>
+      <a href="#history"><i data-i="clock"></i>Run history</a>
+      <a href="#benchmarks"><i data-i="gauge"></i>Benchmarks</a>
+      <h4>Tools</h4>
+      <button id="build" disabled><i data-i="list"></i>Request builder</button>
+      <button id="curl" disabled><i data-i="terminal"></i>Import cURL</button>
+      <!-- web:tools -->
+      <button id="open-mcp"><i data-i="plug"></i><span id="tools-label">MCP setup</span></button>
     </nav>
-    <div class="sidebar-footer"><span class="live-dot" aria-hidden="true"></span> Local workspace</div>
+    <div class="sidebar-footer"><span class="live-dot"></span><span id="connection">Local workspace</span></div>
   </aside>
   <main id="workspace">
     <header class="topbar">
-      <span>Workspace</span>
+      <div class="crumb"><i data-i="folder"></i><span id="current-name">Workspace</span><span>/</span><b id="page-name">Overview</b></div>
       <div class="actions">
-        <button type="button" class="button" id="open-compare">Compare one request</button>
-        <button type="button" class="button quiet" id="refresh">Refresh workspace</button>
+        <!-- web:download -->
+        <button class="icon" id="theme" title="Toggle dark mode" aria-label="Toggle dark mode"><i data-i="moon"></i></button>
+        <button class="icon" title="Refresh workspace" aria-label="Refresh workspace" id="refresh"><i data-i="refresh"></i></button>
+        <button class="button" id="open-compare"><i data-i="split"></i>Compare one request</button>
       </div>
     </header>
     <div class="content">
       <header class="page-heading">
-        <div>
-          <h1>Migration overview</h1>
-          <p>Verify behavior and measure performance across your source and target APIs.</p>
-        </div>
+        <div><h1>Migration overview</h1><p id="notice">Compare the source baseline with your target API.</p></div>
         <div class="actions">
-          <button type="button" class="button" id="capture" disabled>Capture baseline</button>
-          <button type="button" class="button primary" id="verify" disabled>Verify target <span aria-hidden="true">→</span></button>
+          <button class="button" id="capture" disabled><i data-i="camera"></i>Capture baseline</button>
+          <button class="button primary" id="verify" disabled><i data-i="play"></i>Verify target</button>
         </div>
       </header>
       <p class="feedback" id="feedback" role="status" aria-live="polite" hidden></p>
       <div class="actions" id="running" hidden><progress id="progress"></progress><span id="completed" class="metadata"></span><button class="button" id="cancel">Cancel verification</button></div>
-      <section class="panel" aria-labelledby="environment-heading">
-        <header class="panel-heading">
-          <h2 id="environment-heading">API endpoints</h2>
-          <span class="status" id="baseline-status">Checking baseline</span>
-        </header>
-        <div class="endpoint-grid">
-          <div class="endpoint">
-            <span class="endpoint-icon source-icon" aria-hidden="true">↙</span>
-            <div><h3>Source API</h3><p id="source">Loading…</p></div>
+      <p id="stale" class="feedback" data-kind="error" hidden></p>
+      <div class="dashboard">
+        <section class="panel summary" aria-labelledby="results-heading">
+          <header class="panel-heading"><h2 id="results-heading">Latest verification</h2>
+            <div class="actions"><span id="run-id" class="metadata">No run yet</span><a class="icon" id="download" title="Export HTML" aria-label="Export HTML" hidden download><i data-i="download"></i></a></div>
+          </header>
+          <div class="metrics">
+            <div class="ring">
+              <svg viewBox="0 0 116 116" aria-hidden="true"><circle cx="58" cy="58" r="50"/><circle pathLength="100" cx="58" cy="58" r="50" id="arc" stroke-dasharray="0 100"/></svg>
+              <strong id="parity">—</strong><span>Behavior parity</span>
+            </div>
+            <dl>
+              <div><dt><i data-i="stack"></i>Requests tested</dt><dd id="total">—</dd></div>
+              <div><dt><i data-i="pass"></i>Passed</dt><dd id="passed">—</dd></div>
+              <div><dt><i data-i="fail"></i>Failed</dt><dd id="failed">—</dd></div>
+            </dl>
           </div>
-          <span class="connector" aria-hidden="true">→</span>
-          <div class="endpoint">
-            <span class="endpoint-icon target-icon" aria-hidden="true">↗</span>
-            <div><h3>Target API</h3><p id="target">Loading…</p></div>
+          <footer class="summary-foot"><span id="changes"></span></footer>
+        </section>
+        <section class="panel endpoints" aria-labelledby="environment-heading">
+          <header class="panel-heading"><h2 id="environment-heading">API endpoints</h2><span class="status" id="baseline-status">Checking baseline</span><!-- web:configure --></header>
+          <div class="endpoint-grid">
+            <div class="endpoint"><i data-i="server"></i><h3>Source API</h3><p id="source">Loading…</p></div>
+            <div class="endpoint"><i data-i="target"></i><h3>Target API</h3><p id="target">Loading…</p></div>
           </div>
-        </div>
-        <footer class="corpus">
-          <div><strong>Request corpus</strong> <span id="corpus-name">Loading…</span></div>
-          <input type="file" id="corpus-file" accept=".jsonl,.ndjson,.txt" hidden>
-          <div class="actions">
-            <button type="button" id="upload" class="button quiet" disabled>Import JSONL</button>
-            <button type="button" id="build" class="button primary" disabled>+ Build request list</button>
+          <div class="corpus"><i data-i="file"></i><strong>Request corpus</strong><span id="corpus-name">Loading…</span>
+            <input type="file" id="corpus-file" accept=".jsonl,.ndjson,.txt" hidden>
+            <button id="edit-list" class="link">Build list</button>
           </div>
-        </footer>
-        <div class="connections">
-          <button id="open-spec"><b>API</b><span>OpenAPI<small>Choose routes from a spec</small></span></button>
-          <button id="open-collection"><b>↧</b><span>Postman / HAR<small>Import saved requests</small></span></button>
-          <button id="open-mcp"><b>⌘</b><span>MCP setup<small>Connect an AI client</small></span></button>
-        </div>
-      </section>
-      <section aria-labelledby="results-heading">
-        <div class="section-heading">
-          <h2 id="results-heading">Latest verification</h2>
-          <div class="actions"><span id="run-id" class="metadata">No run yet</span><a class="button" id="download" hidden download>Export HTML</a></div>
-        </div>
-        <p id="stale" class="feedback" data-kind="error" hidden></p>
-        <dl class="metrics">
-          <div class="panel metric"><dt>Requests tested</dt><dd id="total">—</dd></div>
-          <div class="panel metric"><dt>Passed</dt><dd id="passed">—</dd></div>
-          <div class="panel metric"><dt>Failed</dt><dd id="failed">—</dd></div>
-          <div class="panel metric metric-parity"><dt>Behavior parity</dt><dd id="parity">—</dd></div>
-        </dl>
-      </section>
+          <footer class="connections">
+            <button id="upload" disabled>Import JSONL</button>
+            <button id="open-spec">OpenAPI</button>
+            <button id="open-collection">Postman / HAR</button>
+          </footer>
+        </section>
+      </div>
       <section class="panel" id="readiness">
-        <header class="panel-heading"><h2>Migration readiness</h2><span id="ready-status" class="status"></span></header>
-        <p class="empty" id="changes"></p>
+        <header class="panel-heading"><h2>Migration readiness</h2><span id="ready-status" class="status"></span>
+          <label class="failure-filter"><input type="checkbox" id="blocked">Failures only</label>
+          <button class="button small" id="toggle-filter" aria-expanded="false"><i data-i="filters"></i>Filters</button>
+        </header>
+        <p class="empty" id="no-report">Verify the target to see endpoint results.</p>
         <div id="endpoint-report" hidden>
-          <div class="actions filters">
+          <div id="filters" class="actions filters" hidden>
             <input id="route-filter" placeholder="Filter by route" aria-label="Filter by route" type="search">
             <select id="method-filter" aria-label="Method"></select>
             <select id="status-filter" aria-label="Target HTTP status"></select>
             <select id="kind-filter" aria-label="Failure type"></select>
-            <label><input type="checkbox" id="blocked"> Failures only</label>
           </div>
-          <div class="table-scroll"><table><thead><tr><th>Endpoint</th><th>Matches</th><th>Previous</th><th>Source p95</th><th>Target p95</th><th>Speedup</th></tr></thead><tbody id="endpoint-rows"></tbody></table></div>
-          <p class="metadata note" id="report-note"></p>
+          <div class="table-scroll"><table><thead><tr><th>Endpoint</th><th>Matches</th><th>Previous</th><th>Source p95</th><th>Target p95</th><th>Speedup</th><th>Status</th></tr></thead><tbody id="endpoint-rows"></tbody></table></div>
+          <details class="note"><summary>Measurement details</summary><p id="report-note"></p></details>
         </div>
       </section>
       <section class="panel" id="regressions" aria-labelledby="regressions-heading">
-        <header class="panel-heading">
-          <h2 id="regressions-heading">Regressions</h2>
-          <span id="group-count" class="metadata"></span>
-        </header>
+        <header class="panel-heading"><h2 id="regressions-heading">Regressions</h2><span id="group-count" class="metadata"></span></header>
         <p class="empty" id="regression-empty">Verify the target to see mismatch groups here.</p>
-        <ul id="group-list" class="groups" hidden></ul>
-        <div id="failure" class="failure" hidden>
-          <header class="section-heading">
-            <div><h3 id="request-path"></h3><p id="case-id" class="metadata"></p></div>
-            <button type="button" id="reproduce" class="button" disabled>Reproduce request</button>
-          </header>
-          <div id="differences"></div>
-          <details>
-            <summary>Saved request and responses</summary>
-            <div id="captures" class="captures"></div>
-          </details>
+        <div class="regression-grid">
+          <ul id="group-list" class="groups" hidden></ul>
+          <div id="failure" class="failure" hidden>
+            <header class="section-heading">
+              <div><h3 id="request-path"></h3><p id="case-id" class="metadata"></p></div>
+              <button class="button small" id="reproduce" disabled><i data-i="refresh"></i>Reproduce request</button>
+            </header>
+            <div id="differences"></div>
+            <details><summary>Saved request and responses</summary><div id="captures" class="captures"></div></details>
+          </div>
         </div>
       </section>
       <section class="panel" id="history">
@@ -143,17 +142,23 @@
       <footer class="workspace-footer">Configuration <code id="config-path">—</code></footer>
     </div>
   </main>
+  <!-- web:dialogs -->
   <dialog class="studio" id="builder" aria-labelledby="builder-title">
     <header class="panel-heading"><h2 id="builder-title">Build request list</h2><button class="button" id="close-builder">Close</button></header>
     <div class="studio-body">
       <div class="actions" id="modes">
         <button class="button" data-mode="manual">Manual</button>
+        <button class="button" data-mode="curl">cURL</button>
         <button class="button" data-mode="spec">OpenAPI</button>
         <button class="button" data-mode="collection">Postman / HAR</button>
       </div>
       <p class="metadata" id="instructions"></p>
       <input type="file" id="import-document" aria-label="Import document">
       <label id="operation-label" hidden>Operation<select id="operation"></select></label>
+      <div id="curl-fields" hidden>
+        <label>Paste a cURL command<textarea id="curl-value" rows="4" spellcheck="false" placeholder="curl https://api.example.com/items/42"></textarea></label>
+        <button type="button" id="parse-curl" class="button">Load request</button>
+      </div>
       <form id="draft-form">
         <div class="draft-route">
           <label>Method<select id="draft-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select></label>
@@ -168,7 +173,8 @@
           </div>
         </details>
       </form>
-      <label>Requests to save · one JSON object per line<textarea id="draft" rows="6" spellcheck="false" placeholder="Add a request above or paste JSONL here"></textarea></label>
+      <div id="draft-rows"></div>
+      <label>Requests to save · editable JSONL<textarea id="draft" rows="3" spellcheck="false" placeholder="Add a request above or paste JSONL here"></textarea></label>
       <p id="destination" class="metadata"></p>
       <div class="studio-footer"><strong id="draft-count"></strong><button class="button primary" id="save-list">Save request list</button></div>
       <p id="builder-error" role="alert" class="feedback" data-kind="error" hidden></p>

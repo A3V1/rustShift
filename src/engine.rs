@@ -7,17 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Capture {
-    pub status: u16,
-    pub headers: BTreeMap<String, Vec<Vec<u8>>>,
-    pub body: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub original_body_hash: Option<String>,
-    pub elapsed_us: u64,
-    pub first_byte_us: Option<u64>,
-    pub first_event_us: Option<u64>,
-}
+pub use crate::model::Capture;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RequestError {

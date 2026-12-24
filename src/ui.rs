@@ -52,7 +52,11 @@ pub async fn serve(config: Config, path: PathBuf, port: u16) -> Result<()> {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("ui/app.js"),
+                    concat!(
+                        include_str!("ui/controls.js"),
+                        "\n",
+                        include_str!("ui/app.js")
+                    ),
                 )
             }),
         )

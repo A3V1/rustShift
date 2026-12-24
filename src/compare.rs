@@ -1,7 +1,4 @@
-use crate::{
-    config::{Case, Config, JsonComparison},
-    engine::Capture,
-};
+use crate::model::{Capture, Case, Config, JsonComparison};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};

@@ -8,7 +8,22 @@ RustShift shows what would change for your API's clients after a release. Give i
 
 **[Open RustShift in your browser](https://a3v1.github.io/rustShift/)** or [download the standalone HTML file](https://a3v1.github.io/rustShift/offline.html) with **Download offline**. No installation or sign-in is required. Once **Offline ready** appears, you can reopen the demo and compare pasted JSON without a connection.
 
-Choose **Use your APIs** for HTTPS endpoints that allow browser requests from `https://a3v1.github.io`. Browser results last until you reload the tab. For local APIs, persistent history or MCP, follow the CLI setup below.
+### Start in the browser
+
+Try **Compare JSON** with the two sample responses. Click **Compare JSON** again in the dialog to see why a number and a string differ at `/stock`. The browser runs the same Rust comparator as the CLI through WebAssembly. On small screens, open **Menu** to find the tools.
+
+1. Choose **Use your APIs**. Enter the source and target HTTPS origins, such as `https://stable.example.com` and `https://candidate.example.com`. Both services must allow browser requests from `https://a3v1.github.io` through CORS. For local or private APIs and MCP, use the [local dashboard](#1-open-your-workspace).
+2. Choose **Request builder**. Enter `/api/items/42`, click **+ Add request**, then add `/api/items/43` and click **Save request list**. You can also import JSONL, OpenAPI, Postman or HAR. The browser supports up to 50 requests per list and responses up to 512 KiB each.
+3. Click **Capture baseline**, then **Verify target**. Use **Failures only** to narrow the table. Under **Regressions**, inspect the expected and observed values for each changed path.
+4. To keep this setup, click the workspace name beside the folder icon, name your snapshot and select **Save snapshot**. It includes the API pair, requests, comparison rules, baseline and up to ten runs. Save again after changes. On reopening, RustShift restores the last snapshot you saved or opened without contacting your APIs.
+
+**Snapshots are optional and unencrypted.** They can include headers, query parameters and response bodies. Other pages on the same origin can access browser storage. Use test data, keep credentials out of saved snapshots and delete old snapshots from **Workspaces**. The downloaded file and hosted app have separate browser storage. Live requests require connectivity.
+
+Use **Comparison rules** to ignore a changing field such as `/updated_at` or enter `{"/price":0.01}` to allow a difference of at most 0.01. **Exact** compares the response bytes, including whitespace. Run **Verify target** again after changing rules.
+
+To import a copied command, open **Import cURL**, paste a single request such as `curl 'https://stable.example.com/api/items/42'`, and select **Load request**. Check the path, headers and body before adding it. RustShift skips the original host and common credential fields. It never runs the command. Shell expressions and file uploads are unsupported.
+
+After the first online visit, supported browsers can install the app. Hosted updates are published from `main` by [GitHub Actions](https://github.com/A3V1/rustShift/actions/workflows/pages.yml). Reopen the site online to receive updates. Download a fresh copy to update a standalone HTML file.
 
 ## Check your own API
 

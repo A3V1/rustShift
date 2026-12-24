@@ -5,6 +5,7 @@ pub mod demo;
 pub mod engine;
 pub mod extras;
 pub mod mcp;
+mod model;
 pub mod redact;
 pub mod replay;
 pub mod report;

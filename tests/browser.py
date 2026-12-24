@@ -57,6 +57,8 @@ def check_builder(page, temp, cli):
         page.click("#save-list")
         assert len(saved.read_text().splitlines()) == 3
         page.click("#close-builder")
+        if page.is_visible("#menu"):
+            page.click("#menu")
         page.click("#open-mcp")
         page.locator("#mcp-dialog").wait_for()
         server = json.loads(page.inner_text("#mcp-config"))["mcpServers"]["rustshift"]
@@ -64,6 +66,8 @@ def check_builder(page, temp, cli):
         assert server["args"] == ["--config", str(config), "mcp"]
         page.click("#close-mcp")
         page.set_viewport_size({"width": 390, "height": 844})
+        if page.is_visible("#menu"):
+            page.click("#menu")
         page.click("#build")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert page.locator("#builder").evaluate("el => el.scrollWidth <= el.clientWidth")

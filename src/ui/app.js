@@ -21,6 +21,7 @@ function element(tag, value, className) {
 }
 
 async function request(path, payload) {
+  if (typeof webRequest === "function") return webRequest(path, payload);
   const options = payload === undefined ? {} : {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -39,8 +40,8 @@ function updateControls() {
   const readiness = [project?.cases, project?.baseline_ready, project?.baseline_ready, selected];
   pendingButtons.forEach((button, i) => { button.disabled = busy || !readiness[i]; });
   get("upload").disabled = busy || !project;
-  for (const id of ["build", "open-spec", "open-collection", "open-mcp"]) {
-    get(id).disabled = busy || !project;
+  for (const id of ["build", "edit-list", "curl", "open-spec", "open-collection", "open-mcp", "configure", "workspaces", "rules", "paste"]) {
+    if (get(id)) get(id).disabled = busy || !project;
   }
   get("refresh").disabled = busy;
   get("open-compare").disabled = busy;
@@ -81,9 +82,10 @@ async function refresh() {
     ? `${count(project.cases)} ${project.cases === 1 ? "case" : "cases"} · ${corpusName}`
     : "No valid corpus loaded");
   get("corpus-name").title = project.corpus_error ?? project.corpus_path;
+  text("edit-list", typeof cases !== "undefined" && project.cases ? "Edit list" : "Build list");
   text("upload", project.cases ? "Replace JSONL" : "Import JSONL");
   renderBaselineStatus();
-  renderSummary(project.latest);
+  await renderSummary(project.latest);
   renderHistory();
 }
 
@@ -93,7 +95,7 @@ function renderBaselineStatus() {
   text("baseline-status", ready ? "Baseline ready" : "Baseline needed");
 }
 
-function renderSummary(next) {
+async function renderSummary(next) {
   if (summary?.run_id !== next?.run_id) {
     selected = null;
     get("failure").hidden = true;
@@ -105,7 +107,8 @@ function renderSummary(next) {
   text("stale", historical ? "Viewing a historical run. Refresh to return to current results." :
     "The last run used different inputs or has no version information. Verify this workspace to see current results.");
   get("download").hidden = !summary;
-  if (summary) get("download").href = "/api/report/" + summary.run_id;
+  if (summary && typeof exportReport === "function") exportReport(summary);
+  else if (summary) get("download").href = "/api/report/" + summary.run_id;
   renderReadiness();
   const failed = summary ? summary.total - summary.passed : 0;
   text("run-id", summary ? `Run #${summary.run_id}` : "No run yet");
@@ -114,10 +117,19 @@ function renderSummary(next) {
   text("failed", summary ? count(failed) : "—");
   get("failed").dataset.hasFailures = failed > 0;
   text("parity", summary ? `${rate.format(summary.parity_percent)}%` : "—");
+  get("arc").setAttribute("stroke-dasharray", (summary?.parity_percent || 0) + " 100");
+  get("arc").parentElement.dataset.failed = failed > 0;
+  text("alert-count", count(failed));
+  get("alert-count").hidden = !failed;
   const groups = Object.entries(summary?.groups ?? {}).sort((a, b) => b[1] - a[1]);
   text("group-count", groups.length ? `${count(groups.length)} ${groups.length === 1 ? "group" : "groups"}` : "");
   const list = get("group-list");
   list.hidden = groups.length === 0;
+  async function inspect(fingerprint, button) {
+    selected = await request("/api/action", { action: "inspect", run_id: summary.run_id, fingerprint });
+    for (const group of list.querySelectorAll("button")) group.setAttribute("aria-pressed", String(group === button));
+    renderFailure(selected);
+  }
   list.replaceChildren(...groups.map(([fingerprint, size]) => {
     const button = element("button", undefined, "group");
     button.type = "button";
@@ -126,16 +138,13 @@ function renderSummary(next) {
     button.append(element("code", summary.readiness?.labels[fingerprint] ?? fingerprint), element("span", `${count(size)} ${size === 1 ? "case" : "cases"}`));
     const row = element("li");
     row.append(button);
-    button.addEventListener("click", () => run("Reading saved mismatch…", async () => {
-      const failure = await request("/api/action", { action: "inspect", run_id: summary.run_id, fingerprint });
-      selected = failure;
-      for (const group of list.querySelectorAll("button")) group.setAttribute("aria-pressed", String(group === button));
-      renderFailure(failure);
-    }));
+    button.addEventListener("click", () => run("Reading saved mismatch…", () => inspect(fingerprint, button)));
     return row;
   }));
   text("regression-empty", summary ? "No regressions in this run." : "Verify the target to see mismatch groups here.");
   get("regression-empty").hidden = groups.length > 0;
+  if (groups.length && !selected) await inspect(groups[0][0], list.querySelector("button"));
+  else if (selected) renderFailure(selected);
 }
 
 function renderDifferences(differences, title, output = get("differences")) {
@@ -144,18 +153,21 @@ function renderDifferences(differences, title, output = get("differences")) {
     output.append(element("p", "This request now matches the saved baseline.", "metadata"));
     return;
   }
-  const table = element("table");
-  const head = table.createTHead().insertRow();
-  for (const name of ["Difference", "Expected", "Observed"]) head.append(element("th", name));
-  const body = table.createTBody();
+  const list = element("div", undefined, "diff-list");
   for (const diff of differences) {
-    const row = body.insertRow();
-    row.dataset.change = diff.expected === "<missing>" ? "added" : diff.actual === "<missing>" ? "removed" : "changed";
-    row.insertCell().textContent = `${diff.kind} · ${diff.location || "(root)"}`;
-    row.insertCell().append(element("pre", diff.expected));
-    row.insertCell().append(element("pre", diff.actual));
+    const block = element("article", undefined, "diff");
+    const change = diff.expected === "<missing>" ? "Added" : diff.actual === "<missing>" ? "Removed" : "Changed";
+    const heading = element("header");
+    heading.append(element("code", diff.location || "(root)"), element("span", change + " · " + diff.kind));
+    block.append(heading);
+    for (const [side, value, label] of [["before", diff.expected, "− Expected"], ["after", diff.actual, "+ Observed"]]) {
+      const line = element("div", undefined, side);
+      line.append(element("span", label), element("pre", value));
+      block.append(line);
+    }
+    list.append(block);
   }
-  output.append(table);
+  output.append(list);
 }
 
 function responseText(response) {
@@ -326,13 +338,16 @@ get("compare-form").addEventListener("submit", async event => {
 function updateNavigation() {
   const hash = location.hash || "#workspace";
   for (const link of document.querySelectorAll("nav a")) {
-    if (link.hash === hash) link.setAttribute("aria-current", "location");
+    if (link.hash === hash) {
+      link.setAttribute("aria-current", "location");
+      text("page-name", link.childNodes[1].textContent.trim());
+    }
     else link.removeAttribute("aria-current");
   }
 }
 window.addEventListener("hashchange", updateNavigation);
 updateNavigation();
-run("Loading workspace…", refresh);
+
 
 get("cancel").addEventListener("click", async () => {
   get("cancel").disabled = true;
@@ -352,8 +367,9 @@ function renderHistory() {
     const row = rows.insertRow();
     const button = element("button", "#" + saved.run_id, "button");
     button.addEventListener("click", () => run("Opening report…", async () => {
-      renderSummary(await request("/api/action", {action:"report", run_id:saved.run_id}));
-      get("results-heading").scrollIntoView();
+      await renderSummary(await request("/api/action", {action:"report", run_id:saved.run_id}));
+      location.hash = "workspace";
+      get("workspace").scrollIntoView();
     }));
     row.insertCell().append(button);
     row.insertCell().textContent = saved.created_at ? new Date(saved.created_at).toLocaleString() : "Legacy run";
@@ -376,6 +392,8 @@ function renderHistory() {
 
 function renderReadiness() {
   const report = summary?.readiness;
+  get("no-report").hidden = !!report;
+  get("toggle-filter").disabled = get("blocked").disabled = !report;
   get("endpoint-report").hidden = !report;
   get("ready-status").hidden = !report;
   if (!report) {
@@ -414,9 +432,25 @@ function renderEndpoints() {
     const row = rows.insertRow();
     row.dataset.failed = e.total !== e.passed;
     const ratio = e.target_p95_us && e.passed === e.total ? (e.source_p95_us/e.target_p95_us).toFixed(2)+"×" : "—";
-    for (const value of [e.route, e.passed+"/"+e.total, e.previous_passed == null ? "—" : e.previous_passed+"/"+e.total, ms(e.source_p95_us), ms(e.target_p95_us),ratio]) row.insertCell().textContent = value;
+    const [method, ...route] = e.route.split(" ");
+    const tag = element("span", method, "method");
+    tag.dataset.method = method;
+    row.insertCell().append(tag, element("code", route.join(" ")));
+    const progress = element("progress");
+    progress.max = e.total;
+    progress.value = e.passed;
+    progress.setAttribute("aria-label", "Matches");
+    row.insertCell().append(progress, e.passed + "/" + e.total);
+    for (const value of [e.previous_passed == null ? "—" : e.previous_passed+"/"+e.total, ms(e.source_p95_us), ms(e.target_p95_us),ratio]) row.insertCell().textContent = value;
+    const badge = element("span", e.total === e.passed ? "Passed" : "Failed", "status");
+    badge.dataset.ready = e.total === e.passed;
+    row.insertCell().append(badge);
   }
-  if (!rows.children.length) rows.insertRow().insertCell().textContent = "No matching endpoints";
+  if (!rows.children.length) {
+    const cell = rows.insertRow().insertCell();
+    cell.colSpan = 7;
+    cell.textContent = "No matching endpoints";
+  }
 }
 for (const name of ["route-filter","method-filter","status-filter","kind-filter","blocked"]) get(name).addEventListener("input",renderEndpoints);
 
@@ -424,6 +458,7 @@ const builder = get("builder");
 const draft = get("draft");
 const fileInput = get("import-document");
 const hints = {
+  curl: "Paste one cURL command with an HTTP URL. Only the path, method, body and safe headers are imported. Review them before adding the request.",
   manual: "Add routes for both APIs. Review the list below to rename requests or remove lines before saving.",
   spec: "Choose an OpenAPI 3 JSON or YAML file. Select a route and fill in path values, query parameters and any required body. Use the CLI for generated test data.",
   collection: "Choose a Postman collection or HAR file. Imports append to this draft. Review routes and replace masked credentials before saving.",
@@ -438,6 +473,7 @@ function updateDraft() {
   const size = draft.value.split("\n").filter(line => line.trim()).length;
   text("draft-count", count(size) + (size === 1 ? " request" : " requests"));
   get("save-list").disabled = !size;
+  renderDraftRows();
   builderError();
 }
 function changeMode(next) {
@@ -445,7 +481,10 @@ function changeMode(next) {
   revision++;
   for (const button of get("modes").children) button.setAttribute("aria-pressed", button.dataset.mode === mode);
   text("instructions", hints[mode]);
-  fileInput.hidden = mode === "manual";
+  fileInput.hidden = mode === "manual" || mode === "curl";
+  get("curl-fields").hidden = mode !== "curl";
+  get("curl-value").value = "";
+  get("draft-form").querySelector("details").open = false;
   fileInput.accept = mode === "spec" ? ".json,.yaml,.yml" : ".json,.har";
   fileInput.value = "";
   get("operation-label").hidden = true;
@@ -454,8 +493,11 @@ function changeMode(next) {
   builderError();
 }
 for (const button of get("modes").children) button.onclick = () => changeMode(button.dataset.mode);
-for (const [id, type] of [["build","manual"], ["open-spec","spec"], ["open-collection","collection"]]) {
+for (const [id, type] of [["build","manual"], ["edit-list","manual"], ["curl","curl"], ["open-spec","spec"], ["open-collection","collection"]]) {
   get(id).onclick = () => {
+    if (id === "edit-list" && !draft.value && typeof cases !== "undefined") {
+      draft.value = cases.map(row => JSON.stringify(row)).join("\n");
+    }
     changeMode(type);
     updateDraft();
     text("destination", "Save to " + project.corpus_path.split(/[\\/]/).at(-1) + " for " + project.source + " → " + project.target +
@@ -465,7 +507,7 @@ for (const [id, type] of [["build","manual"], ["open-spec","spec"], ["open-colle
   };
 }
 get("close-builder").onclick = () => builder.close();
-builder.onclose = () => { revision++; };
+builder.onclose = () => { revision++; get("curl-value").value = ""; };
 draft.oninput = updateDraft;
 function appendCases(rows) {
   const ids = new Set(draft.value.split("\n").filter(line => line.trim()).map(line => JSON.parse(line).id));
@@ -565,3 +607,5 @@ get("copy-config").onclick = async () => {
     text("copy-result", "Copied");
   } catch { text("copy-result", "Select the configuration above and copy it manually."); }
 };
+setupControls();
+run("Loading workspace…", typeof startBrowser === "function" ? startBrowser : refresh);

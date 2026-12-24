@@ -1,6 +1,6 @@
 const prefix = 'rustshift-' + self.registration.scope + '-';
 const cacheName = prefix + 'CACHE_ID';
-const files = ['index.html','app.css','browser.js','app.js','yaml.js','offline.html']
+const files = ['index.html','app.css','browser.js','app.js','yaml.js','offline.html','manifest.webmanifest','icon-192.png','icon-512.png']
   .map(name => new URL(name, self.registration.scope).href);
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(cacheName);
