@@ -6,6 +6,10 @@ RustShift shows what would change for your API's clients after a release. Give i
 
 [Install](#install) · [Check your own API](#check-your-own-api) · [Try the quick demo](#quick-demo) · [Watch the demo](assets/demo.gif) · [NetBox results](#netbox-case-study) · [Documentation](#documentation)
 
+**[Open RustShift in your browser](https://a3v1.github.io/rustShift/)** or [download the standalone HTML file](https://a3v1.github.io/rustShift/offline.html) with **Download offline**. No installation or sign-in is required. Once **Offline ready** appears, you can reopen the demo and compare pasted JSON without a connection.
+
+Choose **Use your APIs** for HTTPS endpoints that allow browser requests from `https://a3v1.github.io`. Browser results last until you reload the tab. For local APIs, persistent history or MCP, follow the CLI setup below.
+
 ## Check your own API
 
 Suppose you're changing how your store calculates stock. The product page expects a number. Would it still work if the new API returned `"7"` instead of `7`? Start with the request that page makes. You can do this without adding RustShift to your application.

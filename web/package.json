@@ -1,0 +1,10 @@
+{
+  "name": "rustshift-web",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.1"
+  }
+}
